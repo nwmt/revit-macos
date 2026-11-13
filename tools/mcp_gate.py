@@ -272,6 +272,21 @@ def key_of(i):
     return (type(i).__name__, i)
 
 
+def no_twins(pairs):
+    """object_pairs_hook: refuses an object with a key twice, also in another case ("name" and "Name"), which the
+    server's parser may read differently from ours."""
+    seen = set()
+    for k, _ in pairs:
+        if k.casefold() in seen:
+            raise ValueError("a key twice: %s" % k)
+        seen.add(k.casefold())
+    return dict(pairs)
+
+
+def loads_client(line):
+    return json.loads(line, object_pairs_hook=no_twins)
+
+
 def dumps(m):
     return (json.dumps(m, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8", "surrogatepass")
 
@@ -393,9 +408,10 @@ class Session:
         if not line.strip():
             return
         try:
-            m = json.loads(line)
+            m = loads_client(line)
         except (ValueError, RecursionError):
-            return self.send_client(dumps(error_reply(None, -32700, "Not JSON")))
+            return self.send_client(dumps(error_reply(None, -32700, "Not JSON, or a key twice")))
+        line = dumps(m)   # the server gets what was checked here, never the bytes as sent
         kind = kind_of(m)
         if kind is None:
             return self.send_client(dumps(error_reply(None, -32600, "Not a valid message")))
@@ -435,7 +451,6 @@ class Session:
             tool = self.tool_call(m)
             if tool is None:
                 return None
-            line = dumps(m)   # the server gets what was checked, not a line its parser may read differently
         with self.state:
             self.waiting[k] = (method, tool, time.monotonic())
         self.send_child(line)

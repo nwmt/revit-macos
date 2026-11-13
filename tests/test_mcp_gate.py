@@ -372,6 +372,17 @@ class Protocol(World):
         self.assertEqual(self.recv(p)["id"], 50)
         self.assertEqual([m.get("id") for m in self.seen()[n:]], [50])
 
+    def test_a_key_twice_never_reaches_the_server(self):
+        p = self.start(self.token(), tools="query_model move_elements")
+        self.init(p)
+        n = len(self.seen())
+        for line in (b'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"move_elements","name":"query_model"}}',
+                     b'{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"Name":"move_elements","name":"query_model"}}',
+                     b'{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"query_model"},"params":{}}'):
+            self.send(p, line)
+            self.assertEqual(self.recv(p)["error"]["code"], -32700, line)
+        self.assertEqual(self.seen()[n:], [])
+
     def test_string_and_number_ids_are_different(self):
         p = self.start(self.token())
         self.init(p)
@@ -542,10 +553,13 @@ class Arguments(World):
         self.listed(p)
         self.send(p, b'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"export_views","arguments":'
                      b'{"revitInstanceId":1,"directoryPath":"Z:\\\\","directoryPath":null}}}')
-        self.recv(p)
-        sent = open(self.d + "/seen").read().splitlines()[-1]
-        self.assertEqual(sent.count("directoryPath"), 1)
-        self.assertIsNone(json.loads(sent)["params"]["arguments"]["directoryPath"])
+        self.assertEqual(self.recv(p)["error"]["code"], -32700)
+        self.send(p, b'{ "jsonrpc" : "2.0", "id" : 3, "method" : "tools/call", "params" : {"name" : "query_model"} }')
+        self.assertIn("result", self.recv(p))
+        with open(self.d + "/seen") as f:
+            sent = f.read().splitlines()
+        self.assertEqual([x for x in sent if "tools/call" in x],
+                         ['{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"query_model"}}'])
 
     def test_code_passes_anything(self):
         p = self.start(self.token("code", "python"), "python", "execute_revit_code")
