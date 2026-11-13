@@ -335,6 +335,9 @@ class Bottle(Sandbox):
             self.assertEqual(self.runner.calls[-1][-1], "101,103")   # lsof is never asked about watch-server
         self.runner.ps = watch + "  103 /x/wine-preloader C:\\a\\Revit.exe\n"   # watch-server and a leftover
         self.assertEqual(dr.activity(self.b, self.runner), "leftover")
+        self.runner.ps, self.runner.comm = "  104 less Revit.exe.config\n", "  104 /usr/bin/less\n"
+        self.runner.lsof = "p104\nn%s/drive_c/Revit.exe.config\n" % real
+        self.assertEqual(dr.activity(self.b, self.runner), "stopped")   # a Mac program is no leftover
         self.runner.comm = False   # which one is the server cannot be read: never leftover
         self.runner.ps = "  101 /x/wineserver wineserver\n  103 /x/wine-preloader C:\\a\\Revit.exe\n"
         self.assertEqual(dr.activity(self.b, self.runner), "unknown")

@@ -219,7 +219,9 @@ old_copy() { # $1 = copy name, $2 = state, $3 = 1: with system.reg (CrossOver fi
 }
 hold() { # $1 = a file to hold open, $2 = a word for its command line, $3 = folder to work in (default: the file's)
   touch "$1"
-  (cd "${3:-$(dirname "$1")}" && exec /usr/bin/perl -e 'open(my $f, "<", $ARGV[0]) or die; sleep 60' "$1" "$2") &
+  local x="$CXF/lib/wine/x86_64-unix/wine"   # a copy of perl inside the fake CrossOver: a Wine process by its executable
+  [ -x "$x" ] || { mkdir -p "${x%/*}"; cp /usr/bin/perl "$x"; }
+  (cd "${3:-$(dirname "$1")}" && exec "$x" -e 'open(my $f, "<", $ARGV[0]) or die; sleep 60' "$1" "$2") &
   PIDS="$PIDS $!"; sleep 0.3
 }
 SB_ENV=(env "${CLEAN_ENV[@]}" HOME="$H" REVIT_CX="$CXF" REVIT_CX_TMP="$T/cxtmp" PATH="$T/bin:$PATH" SMOKE_TIMEOUT=20

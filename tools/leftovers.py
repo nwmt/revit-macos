@@ -4,6 +4,7 @@
 
   leftovers.py scan  --bottles <dir> --cx <CrossOver> [--bottle <name>] [--all] [--json]
   leftovers.py close --bottles <dir> --cx <CrossOver> [--bottle <name>] [--all] [--json] [--targets <pid>:<start>,…]
+  leftovers.py wine  --cx <CrossOver> [--keep-unknown] <pid>…
 
 One snapshot of this user's processes, each by what the kernel says: its executable (proc_pidpath), its start in
 microseconds, its arguments and its environment (KERN_PROCARGS2). A Wine process is one whose executable is inside the
@@ -26,7 +27,10 @@ parent is gone and every gdrive warm.
 close: ends what its own scan listed (with --targets: only those of them a person approved), by PID: TERM, then KILL
 after 3 s. Right before each signal the PID must still have the start and executable scanned, so a PID taken by
 another process is never hit. No wineserver -k, no lock. Exit 0 when nothing is left, 1 when a program could not be
-ended. REVIT_CLEANUP_ONLY (tests, narrowed runs) counts only processes whose arguments or WINEPREFIX contain that text.
+ended. wine: of the PIDs given, those of Wine processes, one per line (the shell's bottle_activity and bottle_leftovers
+find them by their arguments, which a Mac program such as `less Revit.exe.config` shares); with --keep-unknown also those
+of another CrossOver or Wine and those whose executable cannot be read. REVIT_CLEANUP_ONLY (tests, narrowed runs)
+counts only processes whose arguments or WINEPREFIX contain that text.
 Run with python3 -I -B.
 """
 import ctypes
@@ -335,7 +339,51 @@ def targets_of(text):
     return got
 
 
+OTHER_WINE = re.compile(r"wine|crossover", re.I)
+
+
+def wine_pids(cx, pids, keep_unknown=False):
+    """Of pids, those whose executable is inside the CrossOver folder; with keep_unknown also those it cannot read and
+    those of another CrossOver or Wine, which may hold the same bottle."""
+    cxs = tuple({cx.rstrip("/") + "/", os.path.realpath(cx) + "/"})   # proc_pidpath gives the real path
+    out = []
+    for pid in pids:
+        exe = exe_of(pid)
+        if (exe.startswith(cxs) or keep_unknown and OTHER_WINE.search(exe) if exe else keep_unknown and pid_alive(pid)):
+            out.append(pid)
+    return out
+
+
+def pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
 def main(argv):
+    if argv and argv[0] == "wine":
+        a, cx, keep = argv[1:], None, False
+        pids = []
+        while a:
+            if a[0] == "--cx" and len(a) >= 2:
+                cx = a[1]; a = a[2:]
+            elif a[0] == "--keep-unknown":
+                keep = True; a = a[1:]
+            elif a[0].isdigit():
+                pids.append(int(a[0])); a = a[1:]
+            else:
+                print(f"leftovers.py: unknown argument {a[0]}", file=sys.stderr)
+                return 2
+        if not cx:
+            print("leftovers.py: --cx is needed", file=sys.stderr)
+            return 2
+        for pid in wine_pids(cx, pids, keep):
+            print(pid)
+        return 0
     if not argv or argv[0] not in ("scan", "close"):
         print(__doc__.strip().split("\n\n")[1], file=sys.stderr)
         return 2

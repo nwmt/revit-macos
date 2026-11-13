@@ -20,8 +20,12 @@ T="$TOP/sand box"                      # a space in every path: quoting bugs sho
 R="$T/repo"; H="$T/home"; CXF="$T/cx"; CALLS="$T/calls"
 BOTTLES="$H/Library/Application Support/CrossOver/Bottles"
 PIDS=""
-SRV="$TOP/srv bin/wineserver"   # a fake wineserver: a copy of perl, so that its executable (ps comm) is a wineserver
-mkdir -p "${SRV%/*}" && cp /usr/bin/perl "$SRV" || { echo "fake wineserver setup failed" >&2; exit 1; }
+wine_bin() { # $1 = path under the fake CrossOver (default: its wine) → that path, a copy of perl: a process run from it
+  # is a Wine process by its executable, as the kernel tells (tools/leftovers.py wine)
+  local x="$CXF/${1:-lib/wine/x86_64-unix/wine}"; [ -x "$x" ] || { mkdir -p "${x%/*}"; cp /usr/bin/perl "$x"; }
+  printf '%s' "$x"
+}
+SRVB="CrossOver-Hosted Application/wineserver"   # under wine_bin: a fake wineserver (ps comm is a wineserver)
 stop_fakes() { # the fake processes and their children (sleep), and wait so none is left for the next test's pgrep; a fake
   # that ignores TERM (winedevice.exe) gets KILL after 1 s
   local p i; for p in $PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null
@@ -116,30 +120,30 @@ fake_revit() { # $1 = bottle, $2 = year: a process that looks like Revit.exe and
   # the bottle's wineserver beside it (a Revit always has one: without it, Revit would be a leftover). Revit starts
   # last: callers take its PID from $!
   touch "$BOTTLES/$1/drive_c/open.tmp"
-  RDY="$RDY" "$SRV" -e 'open(my $f, "<", $ARGV[0]) or die; open(my $r, ">", $ENV{RDY}) and close $r; sleep 60' "$BOTTLES/$1/drive_c/open.tmp" &
+  RDY="$RDY" "$(wine_bin "$SRVB")" -e 'open(my $f, "<", $ARGV[0]) or die; open(my $r, ">", $ENV{RDY}) and close $r; sleep 60' "$BOTTLES/$1/drive_c/open.tmp" &
   PIDS="$PIDS $!"; fake_ready
-  RDY="$RDY" perl -e 'open(my $f, "<", $ARGV[0]) or die; open(my $r, ">", $ENV{RDY}) and close $r; sleep 60' "$BOTTLES/$1/drive_c/open.tmp" \
+  RDY="$RDY" "$(wine_bin)" -e 'open(my $f, "<", $ARGV[0]) or die; open(my $r, ">", $ENV{RDY}) and close $r; sleep 60' "$BOTTLES/$1/drive_c/open.tmp" \
     "C:\\Program Files\\Autodesk\\Revit $2\\Revit.exe" &
   PIDS="$PIDS $!"; fake_ready
 }
 fake_wrapper() { # $1 = bottle, $2 = year: CrossOver's launcher as `wine` leaves it while Revit runs (./revit debug),
   # Revit.exe in its arguments, a file of the bottle open
   touch "$BOTTLES/$1/drive_c/open.tmp"
-  RDY="$RDY" perl -e 'open(my $f, "<", $ARGV[0]) or die; open(my $r, ">", $ENV{RDY}) and close $r; sleep 60' "$BOTTLES/$1/drive_c/open.tmp" \
+  RDY="$RDY" "$(wine_bin)" -e 'open(my $f, "<", $ARGV[0]) or die; open(my $r, ">", $ENV{RDY}) and close $r; sleep 60' "$BOTTLES/$1/drive_c/open.tmp" \
     "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/lib/wine/x86_64-windows/winewrapper.exe" --run -- \
     "C:\\Program Files\\Autodesk\\Revit $2\\Revit.exe" &
   PIDS="$PIDS $!"; fake_ready
 }
 fake_mcphost() { # $1 = bottle: a process that looks like our MCP launcher (mcphost.exe) and holds a file open there
   touch "$BOTTLES/$1/drive_c/mcp.tmp"
-  RDY="$RDY" perl -e 'open(my $f, "<", $ARGV[0]) or die; open(my $r, ">", $ENV{RDY}) and close $r; sleep 60' "$BOTTLES/$1/drive_c/mcp.tmp" \
+  RDY="$RDY" "$(wine_bin)" -e 'open(my $f, "<", $ARGV[0]) or die; open(my $r, ">", $ENV{RDY}) and close $r; sleep 60' "$BOTTLES/$1/drive_c/mcp.tmp" \
     "C:\\Program Files\\Autodesk\\Revit 2027 MCP Server Write-Tools Technical Preview\\mcphost.exe" --launch t &
   PIDS="$PIDS $!"; fake_ready
 }
 fake_leftover() { # $1 = bottle: a Windows program left behind by a wineserver that ended (winedevice.exe holds the
   # bottle's folder and, like the real one, ignores SIGTERM). Its PID in LEFT
   mkdir -p "$BOTTLES/$1/drive_c/windows"; touch "$BOTTLES/$1/drive_c/windows/held"
-  RDY="$RDY" perl -e '$SIG{TERM} = "IGNORE"; open(my $f, "<", $ARGV[0]) or die; open(my $r, ">", $ENV{RDY}) and close $r; sleep 60' "$BOTTLES/$1/drive_c/windows/held" \
+  RDY="$RDY" "$(wine_bin)" -e '$SIG{TERM} = "IGNORE"; open(my $f, "<", $ARGV[0]) or die; open(my $r, ">", $ENV{RDY}) and close $r; sleep 60' "$BOTTLES/$1/drive_c/windows/held" \
     'C:\windows\system32\winedevice.exe' &
   LEFT=$!; PIDS="$PIDS $LEFT"; fake_ready
 }
@@ -254,6 +258,12 @@ REVIT_LEFTOVER_AGE=0 run "" stop 2024
 expect "stop without a wineserver ends what it left behind" 0 "Ended 1 Windows program(s) left running in rvt2024-a after Wine stopped unexpectedly."
 check "leftover: the program is gone (SIGTERM would not do)" eval '! kill -0 "$LEFT" 2>/dev/null'
 check "leftover: no wineserver -k" not_called "wineserver -k |"
+reset; bottle rvt2024-a 2024 2024; touch "$T/wineserver-idle"; touch "$BOTTLES/rvt2024-a/drive_c/Revit.exe.config"
+RDY="$RDY" perl -e 'open(my $f, "<", $ARGV[0]) or die; open(my $r, ">", $ENV{RDY}) and close $r; sleep 60' \
+  "$BOTTLES/rvt2024-a/drive_c/Revit.exe.config" &
+LEFT=$!; PIDS="$PIDS $LEFT"; fake_ready; REVIT_LEFTOVER_AGE=0 run "" stop 2024
+expect "a Mac program with .exe in its arguments and a file of the bottle open is not Wine" 0 "Nothing is running in rvt2024-a."
+check "stop: the Mac program still runs" kill -0 "$LEFT"
 reset; bottle rvt2024-a 2024 2024; touch "$T/wineserver-idle"; fake_watch rvt2024-a "$BOTTLES/wineserver"
 fake_leftover rvt2024-a; REVIT_LEFTOVER_AGE=0 run "" stop 2024
 expect "watch-server naming a bottle wineserver does not hide a leftover" 0 "Ended 1 Windows program(s) left running in rvt2024-a"
@@ -278,7 +288,7 @@ check "busy: nothing stopped" not_called "wineserver"
 cleanup() { REVIT_CLEANUP_ONLY="$T" REVIT_CLEANUP_AGE="${AGE:-0}" REVIT_GDRIVE_STUCK_AGE=600 run "" cleanup "$@"; }
 wine_as() { # $1 = executable under the fake CrossOver, $2 = argv[0], $3 = WINEPREFIX: a Wine process as the kernel tells
   # one (a copy of perl there; the sandbox's path in its arguments). It ignores TERM, as winedevice.exe does. PID in LEFT
-  local x="$CXF/$1"; [ -x "$x" ] || { mkdir -p "${x%/*}"; cp /usr/bin/perl "$x"; }
+  local x; x="$(wine_bin "$1")"
   (export RDY; WINEPREFIX="$3" exec -a "$2" "$x" -e '$SIG{TERM} = "IGNORE"; open(my $r, ">", $ENV{RDY}) and close $r; sleep 60' "$T") &
   LEFT=$!; PIDS="$PIDS $LEFT"; fake_ready
 }
@@ -1482,10 +1492,10 @@ printf '%s' "$PMTOK"
 EOF
   chmod +x "$CXF/bin/wine"
 }
-pm_routes() { # $1 = bottle, $2 = address (127.0.0.1 | 0.0.0.0), $3 = exe ($SRV: a wineserver of the bottle): a fake
+pm_routes() { # $1 = bottle, $2 = address (127.0.0.1 | 0.0.0.0), $3 = exe (default: a wineserver of the bottle): a fake
   # pyRevit Routes on $PMPORT; $T/routes-mode: 200 (default) | 401 | 503 | 404 | hang | garbage
   touch "$BOTTLES/$1/drive_c/routes.tmp"
-  RDY="$RDY" "${3:-$SRV}" -MIO::Socket::INET -e '
+  RDY="$RDY" "${3:-$(wine_bin "$SRVB")}" -MIO::Socket::INET -e '
     open(my $f, "<", $ARGV[0]) or die; my $s = IO::Socket::INET->new(LocalAddr => $ARGV[1], LocalPort => $ARGV[2],
       Listen => 5, ReuseAddr => 1) or die; open(my $r, ">", $ENV{RDY}) and close $r; while (my $c = $s->accept) { my $h = ""; while (<$c>) { $h .= $_; last if /^\r?$/ }
       open(my $m, "<", $ARGV[3]); my $mode = $m ? <$m> : "200"; $mode = "200" unless defined $mode; chomp $mode;

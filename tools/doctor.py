@@ -638,12 +638,16 @@ def activity(bottle, runner):
     rc, out = runner(["ps", "-o", "pid=,comm=", "-p", ",".join(pids)])
     if rc != 0 and not out.strip():   # which one is the server is not known: never call a running bottle leftover
         return "unknown"
-    server = set()
+    server, wine = set(), []
     for line in out.splitlines():
         f = line.strip().split(None, 1)
+        if len(f) == 2 and WINEISH.search(f[1]):   # not a Mac program such as `less Revit.exe.config`
+            wine.append(f[0])
         if len(f) == 2 and (f[1] == "wineserver" or f[1].endswith("/wineserver")):
             server.add(f[0])
-    rc, out = runner(["lsof", "-w", "-n", "-P", "-Fn", "-p", ",".join(pids)])
+    if not wine:
+        return "stopped"
+    rc, out = runner(["lsof", "-w", "-n", "-P", "-Fn", "-p", ",".join(wine)])
     if rc is None:
         return "unknown"
     pid, holders = None, set()

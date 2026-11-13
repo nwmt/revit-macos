@@ -362,6 +362,16 @@ is_smoke_clone() { # $1 = bottle path: a copy made by ./revit test (its marker, 
   # status, other_bottle_of_year and bottle_guard leave such copies out
   [ -f "$1/$SMOKE_MARK" ] && [ ! -L "$1/$SMOKE_MARK" ] && [ ! -L "$1/revit-macos" ]
 }
+wine_pids() { # [--keep-unknown] → this user's Wine processes, one PID per line: those found by their arguments whose
+  # executable is inside CrossOver (tools/leftovers.py wine), so a Mac program such as `less Revit.exe.config` is not
+  # one. --keep-unknown: also one of another CrossOver or Wine, or whose executable cannot be read. Without it, fails when
+  # the check could not run. Output through variables
+  local c; c="$(pgrep -U "$(id -u)" -i -f 'wine|\.exe' 2>/dev/null | grep -vx "$$" | tr '\n' ' ')"
+  [ -n "$c" ] || return 0
+  # shellcheck disable=SC2086
+  python3 -I -B "$ROOT/tools/leftovers.py" wine --cx "$CX" "$@" $c \
+    || { [ "${1:-}" = --keep-unknown ] && printf '%s\n' $c; }   # not known: all of them count as running
+}
 bottle_activity() { # $1 = bottle path → stopped | active | unknown. Active: a Wine process of this user (wineserver,
   # a Windows program, a launcher) has the bottle's folder itself open (wineserver keeps its working directory there) or a file
   # inside. The licensing services run for hours without Revit, so this is not revit_running. lsof failing for a process
@@ -369,7 +379,7 @@ bottle_activity() { # $1 = bottle path → stopped | active | unknown. Active: a
   # Output goes through variables, as in revit_running
   local rb pids p out o
   rb="$(cd "$1" 2>/dev/null && pwd -P)" || { echo unknown; return 0; }   # lsof prints real paths
-  pids="$(pgrep -U "$(id -u)" -i -f 'wine|\.exe' 2>/dev/null | grep -vx "$$" | tr '\n' ',')"; pids="${pids%,}"
+  pids="$(wine_pids --keep-unknown | tr '\n' ',')"; pids="${pids%,}"
   [ -n "$pids" ] || { echo stopped; return 0; }
   if ! out="$(lsof -w -n -P -p "$pids" -Fn 2>/dev/null)"; then   # one that ended meanwhile fails the call: ask each
     out=""
@@ -385,12 +395,14 @@ bottle_leftovers() { # $1 = bottle path → the PIDs, one per line, of Windows p
   # wineserver ended without them (it crashed or was killed): this user's Wine processes with the bottle's folder or a
   # file in it open, none of them a wineserver. They ignore SIGTERM and keep the bottle busy for bottle_activity, while
   # `wineserver -k0` sees nothing. Nothing when a wineserver holds the bottle, or for a process younger than
-  # REVIT_LEFTOVER_AGE seconds (default 10: a Revit that is starting has no wineserver yet). Output through variables
+  # REVIT_LEFTOVER_AGE seconds (default 10: a Revit that is starting has no wineserver yet). Fails when the processes
+  # could not be checked. Output through variables
   local rb pids out age="${REVIT_LEFTOVER_AGE:-10}"
   rb="$(cd "$1" 2>/dev/null && pwd -P)" || return 0   # lsof prints real paths
   # not watch-server: it keeps its folder in the bottle only until its server's end is written down
-  pids="$(pgrep -U "$(id -u)" -i -f 'wine|\.exe' 2>/dev/null | grep -vx "$$" \
-    | grep -vxF -f <(pgrep -U "$(id -u)" -f '/watch-server\.pl ' 2>/dev/null) | tr '\n' ',')"; pids="${pids%,}"
+  pids="$(wine_pids)" || return 1
+  pids="$(grep -vxF -f <(pgrep -U "$(id -u)" -f '/watch-server\.pl ' 2>/dev/null) <<<"$pids" | tr '\n' ',')"
+  pids="${pids%,}"
   [ -n "$pids" ] || return 0
   out="$(lsof -w -n -P -p "$pids" -Fn 2>/dev/null)"   # a process that ended meanwhile only drops out
   out="$(P="n$rb" awk '/^p/ { p = substr($0, 2) } index($0, ENVIRON["P"] "/") == 1 || $0 == ENVIRON["P"] { print p }' \

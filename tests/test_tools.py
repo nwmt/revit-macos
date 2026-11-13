@@ -857,6 +857,13 @@ class LeftoversTest(Tmp):
             if p.poll() is None:
                 p.kill(); p.wait()
 
+    def test_wine_pids_counts_another_crossover_only_when_in_doubt(self):
+        exes = {1: self.SERVER, 2: "/Applications/CrossOver Preview.app/Contents/SharedSupport/CrossOver/bin/wineserver",
+                3: "/usr/bin/less"}
+        self.L.exe_of = exes.get
+        self.assertEqual(self.L.wine_pids(self.CX, [1, 2, 3]), [1])
+        self.assertEqual(self.L.wine_pids(self.CX, [1, 2, 3], keep_unknown=True), [1, 2])
+
     def test_snapshot_reads_this_process(self):
         me = [p for p in self.L.snapshot() if p["pid"] == os.getpid()][0]
         self.assertTrue(os.path.basename(me["exe"]).lower().startswith("python"), me["exe"])   # the kernel's path

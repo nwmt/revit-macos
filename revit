@@ -655,14 +655,14 @@ case "$CMD" in
     bottle_guard running_ok "$YEAR" "$NAME"   # again, under the lock: the bottle may have changed meanwhile
     uiserver_stop "$B"; pymcp_stop "$B"   # an assistant connected through ./revit mcp --server python: its server on the Mac goes too
     if ! WINEPREFIX="$B" "$CX/bin/wineserver" -k0 2>/dev/null 7>&- 9>&-; then
-      left="$(bottle_leftovers "$B")"   # no wineserver: programs it left behind (it crashed or was killed)
+      left="$(bottle_leftovers "$B")" || die "Could not check what runs in $NAME. Try again."   # no wineserver: programs it left behind (it crashed or was killed)
       [ -n "$left" ] || { echo "Nothing is running in $NAME."; exit 0; }
       ! WINEPREFIX="$B" "$CX/bin/wineserver" -k0 2>/dev/null 7>&- 9>&- \
         || die "Revit $YEAR is starting in $NAME. Wait until it is open, then run ./revit stop $YEAR$SFX again."
       # shellcheck disable=SC2086   # one PID per word
       kill -KILL $left 2>/dev/null
       for i in $(seq 1 30); do [ -n "$(bottle_leftovers "$B")" ] || break; sleep 0.1; done
-      [ -z "$(bottle_leftovers "$B")" ] || die "Could not end the Windows programs left in $NAME. Restart the Mac."
+      left2="$(bottle_leftovers "$B")" && [ -z "$left2" ] || die "Could not end the Windows programs left in $NAME. Restart the Mac."
       rm -f "$B/revit-macos/open-start"   # the start it recorded has ended: the next ./revit start or open may go at once
       echo "Ended $(wc -w <<<"$left" | tr -d ' ') Windows program(s) left running in $NAME after Wine stopped unexpectedly."
       exit 0
