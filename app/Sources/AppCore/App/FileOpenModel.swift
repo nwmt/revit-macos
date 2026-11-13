@@ -66,7 +66,8 @@ public enum FileChoice: Equatable, Sendable { case cancel, add, copy }
         }
         switch plan.action {
         case "open":
-            await send(url, ["--bottle", plan.bottles[0].name])
+            guard let b = plan.bottles.first else { ask.tell(file: file, plan.say); return }
+            await send(url, ["--bottle", b.name])
         case "pick_bottle":
             guard let y = plan.format, let b = ask.pickBottle(file: file, year: y, bottles: plan.bottles.map(\.name)) else { return }
             await send(url, ["--bottle", b])

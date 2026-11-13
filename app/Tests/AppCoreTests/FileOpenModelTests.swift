@@ -41,6 +41,14 @@ import Testing
         #expect(a.told.isEmpty)
     }
 
+    @Test func anOpenWithNoBottleTellsAndSendsNothing() async {
+        let e = FakeEngine(), a = FakeAsk()
+        await e.set(query: dry, plan("open"))
+        await go(e, a)
+        #expect(await sends(e).isEmpty)
+        #expect(a.told == ["why"])
+    }
+
     @Test func nothingHappensBeforeTheAppIsUp() async {
         let e = FakeEngine(), a = FakeAsk()
         await FileOpenModel(engine: e, ask: a).add([url])
