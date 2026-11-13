@@ -34,6 +34,9 @@ private func bottle(_ name: String, year: String = "2027", pids: [Int32] = [100]
     Bottle(name: name, year: year, revit: true, running: !pids.isEmpty, revitPids: pids, addins: [], themeMode: mode)
 }
 
+/// A clock the test moves.
+@MainActor final class TestClock { var t = ContinuousClock.now; func advance(_ s: Double) { t = t.advanced(by: .seconds(s)) } }
+
 /// Kicks, then waits until the call it started has come back (or nothing was started).
 @MainActor private func kickAndSettle(_ s: ThemeSync) async {
     s.kick()
@@ -83,12 +86,31 @@ private func bottle(_ name: String, year: String = "2027", pids: [Int32] = [100]
     #expect(await e.calls.count == 2)
 }
 
-@MainActor @Test func aBusyLockIsTriedOnEveryKickUntilItWorks() async {
-    let e = ThemeEngine(), s = ThemeSync(engine: e)
+@MainActor @Test func aFailedCallIsTriedAgainLaterEachTimeUntilItWorks() async {
+    let e = ThemeEngine(), c = TestClock(), s = ThemeSync(engine: e, now: { c.t })
     await e.setCodes([75, 75, 75, 0])
     s.update(bottles: [bottle("a")])
-    for _ in 0..<6 { await kickAndSettle(s) }
-    #expect(await e.calls.count == 4)
+    await kickAndSettle(s); #expect(await e.calls.count == 1)
+    await kickAndSettle(s); #expect(await e.calls.count == 1)        // not again at once
+    c.advance(2); await kickAndSettle(s); #expect(await e.calls.count == 2)
+    c.advance(2); await kickAndSettle(s); #expect(await e.calls.count == 2)   // now 4 s
+    c.advance(2); await kickAndSettle(s); #expect(await e.calls.count == 3)
+    for _ in 0..<10 { c.advance(60); await kickAndSettle(s) }
+    #expect(await e.calls.count == 4); #expect(s.targets["a"]?.done != nil)
+}
+
+@MainActor @Test func theWaitIsAtMostAMinuteAndANewLookStartsOver() async {
+    let e = ThemeEngine(), c = TestClock(), s = ThemeSync(engine: e, now: { c.t })
+    await e.setCodes(Array(repeating: 1, count: 20))
+    s.update(bottles: [bottle("a")])
+    for _ in 0..<10 { await kickAndSettle(s); c.advance(60) }
+    #expect(await e.calls.count == 10)                             // 60 s, not more
+    await kickAndSettle(s); c.advance(59); await kickAndSettle(s)
+    #expect(await e.calls.count == 11)                             // and not less
+    s.appearanceChanged(); await kickAndSettle(s)
+    #expect(await e.calls.count == 12)                             // a new want is tried at once
+    c.advance(2); await kickAndSettle(s)
+    #expect(await e.calls.count == 13)                             // and waits from 2 s again
 }
 
 @MainActor @Test func aFailingBottleDoesNotHoldUpAnother() async {
@@ -102,10 +124,10 @@ private func bottle(_ name: String, year: String = "2027", pids: [Int32] = [100]
 }
 
 @MainActor @Test func aCallThatCannotStartIsTriedAgain() async {
-    let e = ThemeEngine(), s = ThemeSync(engine: e)
+    let e = ThemeEngine(), c = TestClock(), s = ThemeSync(engine: e, now: { c.t })
     await e.setThrowing(true)
     s.update(bottles: [bottle("a")]); await kickAndSettle(s)
-    await e.setThrowing(false); await kickAndSettle(s)
+    await e.setThrowing(false); c.advance(2); await kickAndSettle(s)
     #expect(await e.calls.count == 2); #expect(s.targets["a"]?.done != nil)
 }
 
