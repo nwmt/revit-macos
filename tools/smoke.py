@@ -13,6 +13,8 @@
                    [--watchdog none|start|stall|total] [--signin-seen] [--no-start] [--crash-log FILE]
       {"verdict": "pass|fail|person", "kind", "reason", "fix", "dialog_id", "build", "release", "stopped_at",
        "exit_line", "t_start_idle", "t_total", "longest_gap", "outputs"} for one run (see decide())
+  smoke.py has-format <year>
+      exit 0 when the journal format of that Revit year is known (FORMAT), 1 when not: the runner asks before it copies
   smoke.py lint [FILE...]
       checks the journal templates (scripts/smoke/*.txt unless files are given); exit 1 on a problem
 
@@ -908,6 +910,8 @@ def main():
         if len(pos) != 1 or "out" not in o:
             sys.exit(__doc__)
         write_journal(make_journal(pos[0], year_arg(o.get("year")), o.get("template")), o["out"])
+    elif cmd == "has-format" and len(a) == 2:
+        sys.exit(0 if year_arg(a[1]) in FORMAT else 1)
     elif cmd == "template" and len(a) == 3:
         p, src = find_template(a[1], year_arg(a[2]))
         if not p:

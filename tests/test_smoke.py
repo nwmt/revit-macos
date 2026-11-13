@@ -621,5 +621,12 @@ class Signin(Tmp):
                           "token_hours_left": None})
 
 
+class HasFormat(unittest.TestCase):
+    def test_known_years_only(self):   # the runner asks before it copies a bottle
+        for y in sm.FORMAT:
+            self.assertEqual(run("has-format", str(y)).returncode, 0, y)
+        self.assertEqual(run("has-format", "2019").returncode, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

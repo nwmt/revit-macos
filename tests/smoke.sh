@@ -425,6 +425,8 @@ reset; ws="$BOTTLES/rvt2027-a/drive_c/users/crossover/AppData/Local/Autodesk/Web
 echo "$(date -u -v-3d +%Y-%m-%dT%H:%M:%S).000Z [AdSSO:1, 2] [AdWebServices.Refresher INFO] aaa.1:Token refreshed successfully. Token expires in 1 day(s) and 23 hours" > "$ws/WebServices.log"
 smoke 2027 rvt2027-a; expect "AdSSO token due: exit 3" 3 "Autodesk's sign-in in rvt2027-a is due for renewal"
 refused "AdSSO token due"
+reset; mkbottle 2021; smoke 2021 rvt2021-a; expect "a year with no journals: refused" 1 "./revit test has no journals for Revit 2021 yet"
+check "a year with no journals: no copy was begun" [ ! -e "$T/cp-lock" ]; check "a year with no journals: no wine call" no_wine
 reset; echo hfs > "$T/fstype"; smoke 2027 rvt2027-a; expect "not on APFS" 1 "not on an APFS volume"
 refused "not APFS"
 reset; ln -s "$BOTTLES/rvt2027-a" "$BOTTLES/rvt2027-a.test"; smoke 2027 rvt2027-a

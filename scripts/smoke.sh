@@ -215,6 +215,7 @@ T_START="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   || refuse failed 1 "CrossOver not found in /Applications. Install it from https://www.codeweavers.com/crossover"
 bottle_guard must_exist "$YEAR" "$NAME"
 [ -f "$(revit_dir_unix "$B" "$YEAR")/Revit.exe" ] || refuse failed 1 "Revit $YEAR is not installed in $NAME. To install it: ./revit install $YEAR$SFX"
+py has-format "$YEAR" || refuse failed 1 "./revit test has no journals for Revit $YEAR yet, so it cannot test it. Start Revit $YEAR from ~/Applications to check it by hand."
 revit_anywhere() { # a Revit.exe of any year with files open in any bottle (as revit_running, for every bottle)
   local p out rb; rb="$(cd "$BOTTLES" 2>/dev/null && pwd -P)" || return 1
   for p in $(pgrep -f 'Autodesk.Revit 20[0-9][0-9].Revit\.exe' 2>/dev/null); do
