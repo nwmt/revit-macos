@@ -53,12 +53,6 @@ import TrackpadState
     #expect(w.launcher.calls == ["launch"])
 }
 
-@MainActor @Test func replaceWaitsForExit() async {
-    let w = TrackpadWorld(); w.launcher.instances = [HelperInstance(pid: 5, start: "old")]; w.launcher.quitsOnTerminate = false
-    await w.model.setEnabled(true)
-    #expect(w.launcher.calls == ["terminate 5", "force 5", "launch"])
-}
-
 @MainActor @Test func replaceGivesUpWhenOldStays() async {
     let w = TrackpadWorld(); w.launcher.instances = [HelperInstance(pid: 5, start: "old")]
     w.launcher.quitsOnTerminate = false; w.launcher.quitsOnForce = false
@@ -91,6 +85,61 @@ import TrackpadState
     for _ in 0..<3 { let h = w.launcher.instances.last!; w.launcher.gone(h); await w.model.helperExited(h) }
     #expect(w.launcher.calls == ["launch", "launch recover", "launch recover"])
     if case .error = w.model.line {} else { Issue.record("want an error, got \(w.model.line)") }
+}
+
+@MainActor @Test func aHelperKilledByForceIsRecoveredAfter() async {
+    let w = TrackpadWorld()
+    await w.model.setEnabled(true)
+    w.launcher.quitsOnTerminate = false
+    await w.model.setEnabled(false)                       // it does not quit: killed, and the button let go after
+    #expect(w.launcher.calls == ["launch", "terminate 901", "force 901", "launch recover-only"])
+    w.launcher.instances.removeAll(); w.launcher.calls.removeAll(); w.launcher.quitsOnTerminate = true
+    await w.model.setEnabled(true)
+    #expect(w.launcher.calls == ["launch"])               // recovered already: a plain start
+}
+
+@MainActor @Test func onAgainWhileTheOldHelperStopsKeepsTheNewOne() async {
+    let w = TrackpadWorld()
+    await w.model.setEnabled(true)
+    w.launcher.quitsOnTerminate = false; w.holdSleep = true
+    async let off: Void = w.model.setEnabled(false)
+    while !w.sleeping { await Task.yield() }
+    w.launcher.instances.removeAll()                      // it quits, and the switch goes on before the wait is over
+    await w.model.setEnabled(true)
+    w.releaseSleep(); await off
+    #expect(w.launcher.calls == ["launch", "terminate 901", "launch"]); #expect(w.model.line == .starting)
+}
+
+@MainActor @Test func offOnOffWhileTheOldHelperHangsStillRecovers() async {
+    let w = TrackpadWorld()
+    await w.model.setEnabled(true)
+    w.launcher.quitsOnTerminate = false; w.holdSleep = true
+    async let off: Void = w.model.setEnabled(false)
+    while !w.sleeping { await Task.yield() }
+    w.model.enabledForTest(true)
+    w.holdSleep = false
+    await w.model.setEnabled(false)                       // the first one still waits for the helper to quit
+    w.releaseSleep(); await off
+    #expect(w.launcher.calls.contains("force 901")); #expect(w.launcher.calls.last == "launch recover-only")
+}
+
+@MainActor @Test func aRecoverStartUndoneBeforeItRanIsStillOwed() async {
+    let w = TrackpadWorld(); w.launcher.instances = [HelperInstance(pid: 5, start: "old")]; w.launcher.quitsOnTerminate = false
+    w.launcher.holding = true
+    async let on: Void = w.model.setEnabled(true)
+    while w.launcher.launched.isEmpty { await Task.yield() }
+    w.launcher.quitsOnTerminate = true
+    w.model.enabledForTest(false)                         // the switch moved while the recover start was on its way
+    w.launcher.release(); await on
+    #expect(w.launcher.calls == ["terminate 5", "force 5", "launch recover", "terminate 901"])
+    await w.model.setEnabled(false)
+    #expect(w.launcher.calls.last == "launch recover-only")
+}
+
+@MainActor @Test func aHelperReplacedByForceGivesARecoverStart() async {
+    let w = TrackpadWorld(); w.launcher.instances = [HelperInstance(pid: 5, start: "old")]; w.launcher.quitsOnTerminate = false
+    await w.model.setEnabled(true)
+    #expect(w.launcher.calls == ["terminate 5", "force 5", "launch recover"])
 }
 
 @MainActor @Test func crashThenDisableRecoverOnly() async {
@@ -220,7 +269,7 @@ import TrackpadState
     w.holdSleep = false
     await m.setEnabled(true)                              // a new helper: it lets the button go itself
     w.releaseSleep(); await t.value
-    #expect(w.launcher.calls == ["launch", "launch recover"]); #expect(w.launcher.instances.count == 1)
+    #expect(w.launcher.calls == ["launch", "launch recover-only", "terminate 902", "launch recover"]); #expect(w.launcher.instances.count == 1)
 }
 
 // final review 8: a launch that fails after the switch went off leaves "off"

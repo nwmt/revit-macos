@@ -20,7 +20,8 @@ import TrackpadState
     /// A zero scroll with our tag; true when the tap saw it come back within TrackpadConstants.postingProbe.
     func probePosting() async -> Bool
     func disable()
-    func post(_ posts: [Post])
+    /// Returns once they are sent: the helper may exit right after.
+    func post(_ posts: [Post]) async
     func setContext(_ c: DecideContext)
     /// Hands the cancel to the gesture machine on the tap's thread and returns once its posts (the middle button's up)
     /// are sent.

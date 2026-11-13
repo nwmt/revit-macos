@@ -30,6 +30,7 @@ public enum TrackpadLine: Equatable, Sendable {
     @ObservationIgnored private var expected: Set<HelperInstance> = []
     @ObservationIgnored private var crashes = 0
     @ObservationIgnored private var needsRecover = false       // a helper crashed: the next one lets the button go first
+    @ObservationIgnored private var recovering: HelperInstance?   // recover-only, until it ends by itself
     public static let section = "Device Control and Data Access"   // System Settings → Privacy & Security, macOS 27
 
     public init(launcher: any HelperLauncher, resetter: any PermissionResetter, defaults: UserDefaults, engine: URL,
@@ -52,11 +53,18 @@ public enum TrackpadLine: Equatable, Sendable {
         guard !on || placed else { line = .notInApplications; return }
         enabled = on; defaults.set(on, forKey: "trackpadEnabled")
         crashes = 0
-        if on { await launchFresh(recover: false, recoverOnly: false) } else { await stopHelper(); line = .off }
+        if on { await launchFresh(recover: false, recoverOnly: false); return }
+        let g = generation
+        await stopHelper()
+        guard g == generation else { return }
+        line = .off
+        // one that still runs is being stopped by an earlier switch, which leaves the recovery to this one
+        if needsRecover || !launcher.running().isEmpty { await launchFresh(recover: false, recoverOnly: true) }
     }
 
     /// The helper ended. Ours to ask for (expected) or not (a crash).
     public func helperExited(_ h: HelperInstance) async {
+        if recovering == h { recovering = nil }
         if expected.remove(h) != nil { if current == h { current = nil }; return }
         guard current == h else { return }
         current = nil
@@ -115,11 +123,11 @@ public enum TrackpadLine: Equatable, Sendable {
             if g == generation && (enabled || recoverOnly) { line = .error(String(localized: "The helper could not start")) }
             return
         }
-        if args.recover || recoverOnly { needsRecover = false }
         if g != generation || (!enabled && !recoverOnly) {   // the switch moved meanwhile: undo
             expected.insert(h); launcher.terminate(h); return
         }
-        if recoverOnly { expected.insert(h); return }     // it ends by itself
+        if args.recover || recoverOnly { needsRecover = false }
+        if recoverOnly { expected.insert(h); recovering = h; return }     // it ends by itself
         current = h
         line = .starting
     }
@@ -127,10 +135,11 @@ public enum TrackpadLine: Equatable, Sendable {
     /// Every helper that runs is asked to quit; true once none is left.
     private func replaceOld() async -> Bool {
         for h in launcher.running() {
+            if h == recovering { needsRecover = true }    // stopped perhaps before it let the button go
             expected.insert(h)
             launcher.terminate(h)
             if await gone(h) { continue }
-            launcher.forceTerminate(h)
+            launcher.forceTerminate(h); needsRecover = true   // killed mid-gesture, it may have left the button down
             if await !gone(h) { line = .error(String(localized: "The old helper does not quit")); return false }
         }
         return true
@@ -146,6 +155,7 @@ public enum TrackpadLine: Equatable, Sendable {
         current = nil
         expected.insert(h)
         launcher.terminate(h)
-        if await !gone(h) { launcher.forceTerminate(h) }
+        if await gone(h) { return }
+        launcher.forceTerminate(h); needsRecover = true
     }
 }

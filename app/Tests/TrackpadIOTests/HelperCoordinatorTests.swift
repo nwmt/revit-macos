@@ -60,6 +60,15 @@ import TrackpadState
     #expect(w.j.lines == ["post \(Post.up(CGPoint(x: 5, y: 6), []))"]); #expect(c.exited); #expect(w.perm.prompts == 0)
 }
 
+@MainActor @Test func recoverWaitsForThePermission() async {
+    let w = World(); w.perm.isTrusted = false; let c = w.coordinator(recover: true)
+    await c.start()
+    #expect(!w.j.lines.contains { $0.hasPrefix("post up") })
+    w.perm.isTrusted = true
+    await c.checkPermission(); await c.checkPermission()
+    #expect(w.j.lines.filter { $0.hasPrefix("post up") }.count == 1)
+}
+
 @MainActor @Test func recoverOnlyUntrustedDoesNothing() async {
     let w = World(); w.perm.isTrusted = false; let c = w.coordinator(recoverOnly: true)
     await c.start()

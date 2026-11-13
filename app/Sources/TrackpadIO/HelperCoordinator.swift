@@ -23,7 +23,7 @@ final class UnionBox: @unchecked Sendable {
     private let union: UnionBox
     private var state: HelperState
     private var lastWritten: HelperState?
-    private var tapOn = false, prompted = false
+    private var tapOn = false, prompted = false, recoverOwed: Bool
     private var revits: [Int32: String] = [:]                          // Revit pid → its bottle
     private var bottles: [String: (year: Int, client: any HelperClient)] = [:]
     private var disables: [Double] = []
@@ -32,7 +32,7 @@ final class UnionBox: @unchecked Sendable {
     public var onExit: (() -> Void)?
 
     public init(args: HelperArgs, ports: HelperPorts, pid: Int32, start: String) {
-        self.args = args; self.ports = ports
+        self.args = args; self.ports = ports; recoverOwed = args.recover
         union = UnionBox(ports.display.union())
         state = HelperState(session: args.session, pid: pid, start: start, trusted: false, posting: false, tap: false,
                             error: nil, restart: nil, bottles: [:])
@@ -42,22 +42,28 @@ final class UnionBox: @unchecked Sendable {
 
     public func start() async {
         if args.recoverOnly {   // the last helper ended unexpectedly and the switch is off: only let the button go
-            if ports.permission.trusted() { ports.tap.post([.up(ports.tap.cursor(), [])]) }
+            if ports.permission.trusted() { await ports.tap.post([.up(ports.tap.cursor(), [])]) }
             log.line("recover only"); finish(); return
         }
-        if args.recover && ports.permission.trusted() {
-            ports.tap.post([.up(ports.tap.cursor(), [])])
-            log.line("recover: middle button released")
-        }
+        await recoverOnce()
         log.line("started")
         if !prompted { prompted = true; ports.permission.prompt() }
         for pid in ports.workspace.runningRevitPids().sorted() where !exited { await revitLaunched(pid) }
         await checkPermission()
     }
 
+    /// The button the last helper may have left down: let go as soon as the permission is there, which may be later.
+    private func recoverOnce() async {
+        guard recoverOwed, ports.permission.trusted() else { return }
+        recoverOwed = false
+        await ports.tap.post([.up(ports.tap.cursor(), [])])
+        log.line("recover: middle button released")
+    }
+
     /// Every 2 s (and after each change): the permission, the tap, the bottles' state.
     public func checkPermission() async {
         guard !exited else { return }
+        await recoverOnce()
         let trusted = ports.permission.trusted()
         state.trusted = trusted
         if trusted && !tapOn && !revits.isEmpty && state.error == nil {
