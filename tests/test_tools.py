@@ -102,6 +102,16 @@ class RevitIni(Tmp):
         self.assertTrue(open(p, "rb").read().startswith(b"\xff\xfe"))
         self.assertTrue(os.path.exists(p + ".orig"))
 
+    def test_lf_stays_lf_and_nothing_is_added_twice(self):
+        p = self.path("Revit.ini")
+        open(p, "wb").write(b"\xff\xfe" + "[Language]\nSelect=en-US\n\n[Graphics]\nAntialiasing=1\n".encode("utf-16-le"))
+        os.chmod(p, 0o644)
+        r = run("revitini", p, "Language.Select=ENU")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        text = open(p, "rb").read().decode("utf-16")
+        self.assertEqual(text, "[Language]\nSelect=ENU\n\n[Graphics]\nAntialiasing=1\n")
+        self.assertEqual(os.stat(p).st_mode & 0o777, 0o644)
+
     def test_rerun_keeps_other_changes(self):
         p = self.ini(["[Language]", "Select=en-US", ""])
         run("revitini", p, "Language.Select=ENU")
