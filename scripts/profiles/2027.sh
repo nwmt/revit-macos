@@ -21,6 +21,6 @@ DYNAMO=27.0                        # Dynamo 4.2 keeps its settings under DynamoR
 ADDIN_STEPS=(revitlookup pyrevit trust wpfsw check)
 ADDIN_WPF_SW=1                     # add-in windows need software WPF (step wpfsw)
 LOOKUP=revitlookup/RevitLookup-2027.0.4-SingleUser.msi
-PYREVIT=pyrevit7/pyRevit_7.0.0.26278_signed.exe
+PYREVIT=pyrevit7/pyRevit_7.1.0.26319_signed.exe
 PYREVIT_ATTACH=""
 ENSCAPE=4
