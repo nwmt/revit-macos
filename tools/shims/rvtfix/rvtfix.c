@@ -126,6 +126,12 @@
  *    start to start (56 of 56 starts on 2026-11-28 followed it). Fix: when OGSDeviceDX11.dll loads, its import address
  *    table slots for d3dcompiler_47 get the functions of the d3dcompiler_47.dll loaded from Revit's folder. Left as is
  *    if none is loaded from there.
+ * 16. pyRevit 7.1's agent does not start ("Revit is running as administrator"): it asks
+ *    WindowsPrincipal.IsInRole(Administrator), which is CheckTokenMembership. Wine gives Revit a limited token
+ *    (TokenElevationTypeLimited), as Windows does under UAC, but its CheckTokenMembership still finds the Administrators
+ *    group in it; Windows keeps that group in a limited token for deny only and answers FALSE. Fix: replace the
+ *    CheckTokenMembership exports of advapi32 and kernelbase; for the Administrators group and a limited token the
+ *    answer is FALSE, everything else is Wine's answer. Only in Revit.exe. RVTFIX_TOKENADMIN set and empty disables.
  */
 #include <windows.h>
 #include <ole2.h>
@@ -1145,6 +1151,65 @@ static void fix_dpipark(void)
     FlushInstructionCache(GetCurrentProcess(), thunk, 16);
 }
 
+/* --- 16. CheckTokenMembership: the Administrators group of a limited token is deny only, as on Windows --- */
+typedef BOOL (WINAPI *ctm_fn)(HANDLE, PSID, BOOL *);
+static ctm_fn orig_ctm;
+
+static BOOL token_limited(HANDLE token)   /* NULL: the thread's impersonation token, else the process's */
+{
+    TOKEN_ELEVATION_TYPE type = 0;
+    HANDLE own = NULL;
+    DWORD len;
+    if (!token) {
+        if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &own) &&
+            !OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &own))
+            return FALSE;
+        token = own;
+    }
+    if (!GetTokenInformation(token, TokenElevationType, &type, sizeof(type), &len)) type = 0;
+    if (own) CloseHandle(own);
+    return type == TokenElevationTypeLimited;
+}
+
+static BOOL WINAPI hook_ctm(HANDLE token, PSID sid, BOOL *is_member)
+{
+    static LONG told;
+    if (!orig_ctm(token, sid, is_member)) return FALSE;
+    if (*is_member && sid && IsValidSid(sid) && IsWellKnownSid(sid, WinBuiltinAdministratorsSid) && token_limited(token)) {
+        *is_member = FALSE;
+        if (!InterlockedExchange(&told, 1)) trace("CheckTokenMembership: Administrators of a limited token -> FALSE\n");
+    }
+    return TRUE;
+}
+
+static void fix_tokenadmin(void)
+{
+    WCHAR path[MAX_PATH], *slash, env[8];
+    HMODULE kb = LoadLibraryW(L"kernelbase.dll"), adv = LoadLibraryW(L"advapi32.dll");
+    void *ignored;
+    BYTE *t1, *t2;
+    int n = 0;
+    if (!GetModuleFileNameW(NULL, path, MAX_PATH) || !(slash = wcsrchr(path, L'\\')) || lstrcmpiW(slash + 1, L"Revit.exe"))
+        return;
+    SetLastError(0);   /* an empty variable leaves the last error as it was */
+    if (!GetEnvironmentVariableW(L"RVTFIX_TOKENADMIN", env, 8) && GetLastError() != ERROR_ENVVAR_NOT_FOUND) {
+        trace("token admin: disabled (RVTFIX_TOKENADMIN is empty)\n");
+        return;
+    }
+    /* advapi32 forwards it to kernelbase in Wine: its export entry names a string, not code, so the original comes
+     * from GetProcAddress before either entry is replaced */
+    if (!kb || !(orig_ctm = (ctm_fn)GetProcAddress(kb, "CheckTokenMembership"))) { trace("kernelbase: no CheckTokenMembership\n"); return; }
+    if ((t1 = alloc_near((BYTE *)kb, 0x1000)) && patch_export(kb, "CheckTokenMembership", (void *)hook_ctm, &ignored, t1)) {
+        FlushInstructionCache(GetCurrentProcess(), t1, 16);
+        n++;
+    }
+    if (adv && (t2 = alloc_near((BYTE *)adv, 0x1000)) && patch_export(adv, "CheckTokenMembership", (void *)hook_ctm, &ignored, t2)) {
+        FlushInstructionCache(GetCurrentProcess(), t2, 16);
+        n++;
+    }
+    trace("CheckTokenMembership: %d export(s) replaced; process token %s\n", n, token_limited(NULL) ? "limited" : "not limited");
+}
+
 static void fix_dragdrop(void)
 {
     HMODULE ole = LoadLibraryW(L"ole32.dll");
@@ -1174,6 +1239,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, void *reserved)
         fix_statusbar();
         fix_dragowner(inst);
         fix_dpipark();
+        fix_tokenadmin();
         watch_dlls(); /* under the loader lock: no DLL loads between the checks above and this */
     }
     return TRUE;
