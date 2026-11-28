@@ -1,7 +1,7 @@
 # Our shims: the list, the pinned prebuilt release, ensure_shim. Source with . "$ROOT/scripts/lib/shims.sh"
 # After publishing a new release (git tag vX.Y.Z → .github/workflows/release.yml), bump both values below.
-SHIMS_VERSION=0.18.0
-SHIMS_SHA256=74d681773304e6da3eefe7877386116e7bd7391b749f608f8fe7f7120c44cccf
+SHIMS_VERSION=0.19.0
+SHIMS_SHA256=5c04e89e04720875a2a905ab2c55e33c56d14e98c0b45e52c8326a94b317d5d4
 SHIMS_REPO="${SHIMS_REPO:-nwmt/revit-macos}"
 # every shim: its sources in tools/shims/<name>/, its file in build/<name>/ (how to build each: scripts/build-shims.sh).
 # The steps, CI and the release take this list
