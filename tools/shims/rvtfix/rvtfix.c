@@ -105,7 +105,7 @@
  *    windows up by awareness, so per-monitor and system requests stay as they are. Only in Revit 2027's Revit.exe, the
  *    one tested. RVTFIX_DPIPARK set and empty disables.
  *
- * 4, 5, 10 and 14 run when the DLL loads (LdrRegisterDllNotification), or at once if it is already loaded.
+ * 4, 5, 10, 14 and 15 run when the DLL loads (LdrRegisterDllNotification), or at once if it is already loaded.
  *
  * Diagnostics: OutputDebugString with the "[rvtfix]" prefix (CX_DEBUGMSG=+debugstr).
  * 13. Models that crash on open while pyRevit is loaded (2020: ArchiveException 105, "can't fix the ordering of
@@ -118,6 +118,14 @@
  *    space reserved there, 40 to 130 GB with a few GB in use. The modal dialog then blocks Revit, an MCP server for it
  *    included. Fix: the exported function answers false (its first three bytes become xor eax,eax; ret). Only in
  *    Revit.exe. RVTFIX_PAGING set and empty disables.
+ * 15. "No compatible graphics device" at start (2027, about half of the starts): before OGSDeviceDX11.dll loads, OGS loads
+ *    Microsoft's compiler from Revit's folder (d3dcompiler_v2\d3dcompiler_47.dll), and Wine's own d3dcompiler_47 is
+ *    already in the process too. The loader binds OGSDeviceDX11.dll's D3DCOMPILER_47 imports by name to either one;
+ *    with Wine's, the test effect (fx_5_0) does not compile, VirtualDeviceDx11::CreateDevice gives up ("Unable to
+ *    create a simple effect"), the hardware device and then every WARP device are dropped. Which one wins differs from
+ *    start to start (56 of 56 starts on 2026-11-28 followed it). Fix: when OGSDeviceDX11.dll loads, its import address
+ *    table slots for d3dcompiler_47 get the functions of the d3dcompiler_47.dll loaded from Revit's folder. Left as is
+ *    if none is loaded from there.
  */
 #include <windows.h>
 #include <ole2.h>
@@ -302,6 +310,52 @@ static void patch_ogs(BYTE *base)
         trace("OGSDeviceDX11.dll: %d L\"D3D11.dll\" found, expected 1: left as is\n", n);
 }
 
+/* --- 15. OGSDeviceDX11.dll's D3DCOMPILER_47 imports: Microsoft's compiler, not Wine's --- */
+static HMODULE own_compiler(void)   /* a d3dcompiler_47.dll loaded from Revit's folder (OGS loads d3dcompiler_v2\) */
+{
+    HMODULE mods[1024];
+    WCHAR dir[MAX_PATH], path[MAX_PATH], *slash, *b;
+    DWORD need, i, n;
+    if (!GetModuleFileNameW(NULL, dir, MAX_PATH) || !(slash = wcsrchr(dir, L'\\'))) return NULL;
+    slash[1] = 0;
+    n = lstrlenW(dir);
+    if (!K32EnumProcessModules(GetCurrentProcess(), mods, sizeof(mods), &need)) return NULL;
+    for (i = 0; i < need / sizeof(HMODULE) && i < 1024; i++) {
+        if (!GetModuleFileNameW(mods[i], path, MAX_PATH) || CompareStringOrdinal(path, n, dir, n, TRUE) != CSTR_EQUAL) continue;
+        b = wcsrchr(path, L'\\');
+        if (b && !lstrcmpiW(b + 1, L"d3dcompiler_47.dll")) return mods[i];
+    }
+    return NULL;
+}
+
+static void patch_compiler(BYTE *base)
+{
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    IMAGE_DATA_DIRECTORY dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    IMAGE_IMPORT_DESCRIPTOR *imp;
+    HMODULE own = NULL;
+    int moved = 0, kept = 0, missing = 0;
+    if (!dir.VirtualAddress) return;
+    for (imp = (IMAGE_IMPORT_DESCRIPTOR *)(base + dir.VirtualAddress); imp->Name; imp++) {
+        IMAGE_THUNK_DATA *names, *slots;
+        if (lstrcmpiA((const char *)(base + imp->Name), "d3dcompiler_47.dll")) continue;
+        if (!own && !(own = own_compiler())) { trace("OGSDeviceDX11.dll: no d3dcompiler_47.dll from Revit's folder loaded, left as is\n"); return; }
+        names = (IMAGE_THUNK_DATA *)(base + (imp->OriginalFirstThunk ? imp->OriginalFirstThunk : imp->FirstThunk));
+        slots = (IMAGE_THUNK_DATA *)(base + imp->FirstThunk);
+        for (; names->u1.AddressOfData; names++, slots++) {
+            FARPROC want;
+            ULONG_PTR v;
+            if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)) want = GetProcAddress(own, (LPCSTR)IMAGE_ORDINAL(names->u1.Ordinal));
+            else want = GetProcAddress(own, (const char *)((IMAGE_IMPORT_BY_NAME *)(base + names->u1.AddressOfData))->Name);
+            if (!want) { missing++; continue; }
+            if (slots->u1.Function == (ULONG_PTR)want) { kept++; continue; }
+            v = (ULONG_PTR)want;
+            if (write_mem(&slots->u1.Function, &v, sizeof(v))) moved++;
+        }
+    }
+    if (own) trace("OGSDeviceDX11.dll: d3dcompiler_47 imports -> Revit's own: %d moved, %d already there, %d not found\n", moved, kept, missing);
+}
+
 static void patch_mfc(BYTE *base)
 {
     static const char from[] = "SetDialogControlDpiChangeBehavior";
@@ -461,6 +515,7 @@ static void patch_paging(HMODULE mod)
 static void patch_autodesk(HMODULE mod, const WCHAR *name)
 {
     if (!lstrcmpiW(name, L"OGSDeviceDX11.dll")) {
+        patch_compiler((BYTE *)mod);
         if (have_d3dwp) patch_ogs((BYTE *)mod);
         else trace("OGSDeviceDX11.dll: no d3dwp.dll next to Revit.exe, left as is\n");
     } else if (!lstrcmpiW(name, L"DesktopMFC.dll")) patch_mfc((BYTE *)mod);
