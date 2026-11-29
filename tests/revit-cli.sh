@@ -37,7 +37,7 @@ stub() { # a script that only records how it was called
   mkdir -p "$(dirname "$1")"
   cat > "$1" <<EOF
 #!/bin/bash
-echo "\$(basename "\$0") \$* | REVIT_YEAR=\${REVIT_YEAR:-} INSTALL_DRYRUN=\${INSTALL_DRYRUN:-} CX_RECREATE=\${CX_RECREATE:-} WINEPREFIX=\${WINEPREFIX:-} RUN_KIND=\${RUN_KIND:-} EULA=\${REVIT_ACCEPT_EULA:-} REUSE=\${REVIT_REUSE_EXTRACTED:-} REEXTRACT=\${REVIT_REEXTRACT:-} RETINA=\${REVIT_RETINA:-} KEYS=\${REVIT_KEYS:-} THEME=\${REVIT_THEME:-} GDRIVE=\${REVIT_GDRIVE:-} GNAMES=\${REVIT_GDRIVE_NAMES-unset}" >> "$CALLS"
+echo "\$(basename "\$0") \$* | REVIT_YEAR=\${REVIT_YEAR:-} INSTALL_DRYRUN=\${INSTALL_DRYRUN:-} CX_RECREATE=\${CX_RECREATE:-} WINEPREFIX=\${WINEPREFIX:-} RUN_KIND=\${RUN_KIND:-} EULA=\${REVIT_ACCEPT_EULA:-} REUSE=\${REVIT_REUSE_EXTRACTED:-} REEXTRACT=\${REVIT_REEXTRACT:-} RETINA=\${REVIT_RETINA:-} KEYS=\${REVIT_KEYS:-} THEME=\${REVIT_THEME:-} GDRIVE=\${REVIT_GDRIVE:-} GNAMES=\${REVIT_GDRIVE_NAMES-unset} NETWORK=\${REVIT_NETWORK:-}" >> "$CALLS"
 EOF
   chmod +x "$1"
 }
@@ -717,7 +717,7 @@ reset; run "" link-installer 2024 "$T"; expect "link-installer refuses a folder 
 
 # ---- set: Retina and Mac keys (2027) ----
 reset; bottle rvt2027-a 2027 2027; run "" set 2027
-expect "set without settings: the usage and where to see the current ones" 1 "Usage: ./revit set 2027 retina=on|compact|off keys=mac|windows theme=mac|light|dark steel=on|off extras=on|off gdrive=auto|off|again|<email> gdrive_names=ru. ./revit doctor 2027 shows"
+expect "set without settings: the usage and where to see the current ones" 1 "Usage: ./revit set 2027 retina=on|compact|off keys=mac|windows theme=mac|light|dark steel=on|off extras=on|off network=online|offline gdrive=auto|off|again|<email> gdrive_names=ru. ./revit doctor 2027 shows"
 check "set without settings: nothing runs" not_called "run-steps.sh"
 reset; bottle rvt2027-a 2027 2027; run "" set 2027 retina=off
 expect "set retina=off" 0 "Revit 2027 (rvt2027-a): retina=off. Applies the next time Revit starts."
@@ -736,7 +736,7 @@ reset; bottle rvt2027-b 2027 2027; run "" set 2027 retina=on rvt2027-b
 check "set: the bottle after the settings" called "run-steps.sh 2027 rvt2027-b retina |"
 reset; bottle rvt2027-b 2027 2027; run "" set 2027 rvt2027-b rvt2027-c retina=on
 expect "set: two bottles" 1 "Too many arguments. Example: ./revit set 2027 [bottle] retina=off"
-reset; bottle rvt2027-a 2027 2027; run "" set 2027 colour=red; expect "set: an unknown setting" 1 "Unknown setting: colour. Settings: retina, keys, theme, steel, extras, gdrive, gdrive_names"
+reset; bottle rvt2027-a 2027 2027; run "" set 2027 colour=red; expect "set: an unknown setting" 1 "Unknown setting: colour. Settings: retina, keys, theme, steel, extras, network, gdrive, gdrive_names"
 reset; bottle rvt2027-a 2027 2027; run "" set 2027 retina=big; expect "set: an unknown value" 1 "retina is on, compact or off"
 reset; bottle rvt2027-a 2027 2027; run "" set 2027 keys=pc; expect "set: an unknown keys value" 1 "keys is mac or windows"
 reset; bottle rvt2027-a 2027 2027; run "" set 2027 retina=on retina=off; expect "set: a setting twice" 1 "retina is given twice."
@@ -762,6 +762,18 @@ reset; bottle rvt2027-a 2027 2027; run "" set 2027 extras=on; expect "set extras
 check "set extras=on: the extras step, one steps run" called "run-steps.sh 2027 rvt2027-a extras |"
 reset; bottle rvt2027-a 2027 2027; run "" set 2027 extras=some; expect "set: an unknown extras value" 1 "extras is on or off"
 reset; bottle rvt2026-a 2026 2026; run "" set 2026 extras=off; expect "set extras on 2026: refused" 1 "The extras setting is for Revit 2027 only."
+reset; bottle rvt2027-a 2027 2027; run "" set 2027 network=offline
+expect "set network=offline" 0 "Revit 2027 (rvt2027-a): network=offline. Applies the next time Revit starts."
+check "set network=offline: the network step with its value, one steps run" eval 'called "run-steps.sh 2027 rvt2027-a network | " &&
+  called "NETWORK=offline" && [ "$(grep -c run-steps.sh "$CALLS")" = 1 ]'
+check "set network=offline: says what goes and how back" grep -qF "Back: ./revit set 2027 network=online" <<<"$OUT"
+reset; bottle rvt2027-a 2027 2027; run "" set 2027 network=online; expect "set network=online" 0 "network=online"
+check "set network=online: no offline note" eval '! grep -q "reach only this Mac" <<<"$OUT"'
+reset; bottle rvt2027-a 2027 2027; fake_leftover rvt2027-a; run "" set 2027 network=offline
+expect "set network with the bottle running: refused" 1 "The network changes only while nothing runs in the bottle: quit Revit, then ./revit stop 2027 and try again."
+check "set network, bottle running: nothing runs" not_called "run-steps.sh"
+reset; bottle rvt2027-a 2027 2027; run "" set 2027 network=off; expect "set: an unknown network value" 1 "network is online or offline"
+reset; bottle rvt2026-a 2026 2026; run "" set 2026 network=offline; expect "set network on 2026: refused" 1 "The network setting is for Revit 2027 only."
 reset; bottle rvt2027-a 2027 2027; run "" set 2027 theme=blue; expect "set: an unknown theme" 1 "theme is mac (follow the Mac), light or dark"
 reset; bottle rvt2026-a 2026 2026; run "" set 2026 theme=mac; expect "set theme: 2027 only" 1 "The theme setting is for Revit 2027 only."
 check "set theme 2026: nothing runs" not_called "run-steps.sh"

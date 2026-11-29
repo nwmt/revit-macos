@@ -1108,6 +1108,40 @@ class Settings(Sandbox):
             c = dr.extras_checks(f, {"extras": dr.collect_extras(t, 2027, ex)})[0]
             self.assertEqual((c.status, c.fix), ("info", "./revit set 2027 rvt2027-b extras=off loads fewer add-ins at start"))
 
+    def test_network_from_the_files_and_the_checks(self):
+        f = {"year": 2027, "sfx": " rvt2027-b", "bottle": "rvt2027-b"}
+        with tempfile.TemporaryDirectory() as t:
+            rdir = os.path.join(t, "drive_c/Program Files/Autodesk/Revit 2027")
+            os.makedirs(rdir)
+            n = dr.collect_network(t, 2027)
+            self.assertEqual(n, {"mode": None, "key": False, "cache": False, "helper": False})
+            self.assertEqual(dr.network_checks(f, {"network": n}), [])   # never set: nothing to say
+            os.makedirs(os.path.join(t, "revit-macos"))
+            with open(os.path.join(t, "revit-macos/network"), "w") as fh:
+                fh.write("online\n")
+            c = dr.network_checks(f, {"network": dr.collect_network(t, 2027)})[0]
+            self.assertEqual((c.id, c.status, c.fix), ("bottle.network", "info", "./revit set 2027 rvt2027-b network=offline to work without it"))
+            with open(os.path.join(t, "revit-macos/network"), "w") as fh:
+                fh.write("offline\n")
+            old = {"revit": {"script": True, "network": False}}
+            c = dr.network_checks(f, {"network": dr.collect_network(t, 2027), "apps": old})[0]
+            self.assertEqual((c.status, c.fix), ("warn", "scripts/make-apps.sh 2027 rvt2027-b makes it again"))
+            self.assertIn("starts Revit with internet", c.title)
+            app = {"revit": {"script": True, "network": True}}
+            c = dr.network_checks(f, {"network": dr.collect_network(t, 2027), "apps": app})[0]
+            self.assertEqual(c.status, "warn"); self.assertIn("starts nothing", c.title)
+            open(os.path.join(t, "revit-macos/offline-start.sh"), "w").close()
+            c = dr.network_checks(f, {"network": dr.collect_network(t, 2027), "apps": app})[0]
+            self.assertEqual(c.status, "warn"); self.assertIn("Home hangs", c.title)
+            with open(os.path.join(rdir, "Revit.exe.config"), "w") as fh:
+                fh.write('<configuration><appSettings><add key="ConfigCacheFolder" value="C:\\x" /></appSettings></configuration>')
+            os.makedirs(os.path.join(t, dr.CFGCACHE))
+            open(os.path.join(t, dr.CFGCACHE, "155b01e6d2_config.json"), "w").close()
+            n = dr.collect_network(t, 2027)
+            self.assertEqual(n, {"mode": "offline", "key": True, "cache": True, "helper": True})
+            c = dr.network_checks(f, {"network": n, "apps": app})[0]
+            self.assertEqual((c.status, c.title, c.fix), ("info", "no internet: Revit reaches only this Mac", "./revit set 2027 rvt2027-b network=online"))
+
     def test_steel_state_comes_from_the_files(self):
         with tempfile.TemporaryDirectory() as t:
             a = os.path.join(t, "drive_c/Program Files/Autodesk/Revit 2027/AddIns/SteelConnections")

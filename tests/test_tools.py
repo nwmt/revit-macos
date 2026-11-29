@@ -112,6 +112,58 @@ class RevitIni(Tmp):
         self.assertNotIn("ProjectPath=C:\\mine", open(p + ".orig", "rb").read().decode("utf-16"))
 
 
+class RevitConfig(Tmp):
+    CFG = ('\ufeff<?xml version="1.0" encoding="utf-8"?>\r\n<configuration>\r\n  <appSettings>\r\n'
+           '    <add key="A" value="1" />\r\n  </appSettings>\r\n</configuration>\r\n')
+
+    def cfg(self, text=None):
+        p = self.path("Revit.exe.config")
+        with open(p, "wb") as fh:
+            fh.write((self.CFG if text is None else text).encode("utf-8"))
+        return p
+
+    def test_adds_then_unchanged_then_changes_and_keeps_the_original(self):
+        p, bak = self.cfg(), self.path("backup/Revit.exe.config.orig")
+        r = run("revitconfig", p, bak, "ConfigCacheFolder", "C:\\ProgramData\\revit-macos\\rvtcfg")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "added"), r.stderr)
+        with open(p, "rb") as fh:
+            data = fh.read()
+        self.assertTrue(data.startswith(b"\xef\xbb\xbf"))
+        self.assertIn(b'    <add key="A" value="1" />\r\n    <add key="ConfigCacheFolder" '
+                      b'value="C:\\ProgramData\\revit-macos\\rvtcfg" />\r\n  </appSettings>', data)
+        with open(bak, "rb") as fh:
+            self.assertEqual(fh.read(), self.CFG.encode("utf-8"))
+        r = run("revitconfig", p, bak, "ConfigCacheFolder", "C:\\ProgramData\\revit-macos\\rvtcfg")
+        self.assertEqual(r.stdout.strip(), "unchanged")
+        r = run("revitconfig", p, bak, "ConfigCacheFolder", "D:\\x")
+        self.assertEqual(r.stdout.strip(), "changed")
+        with open(p, "rb") as fh:
+            data = fh.read()
+        self.assertEqual(data.count(b"ConfigCacheFolder"), 1)
+        self.assertIn(b'value="D:\\x"', data)
+        with open(bak, "rb") as fh:
+            self.assertEqual(fh.read(), self.CFG.encode("utf-8"))   # the original stays the original
+
+    def test_refuses_and_leaves_the_file(self):
+        for text, msg in (("<configuration></configuration>", "no <appSettings>"), ("<configuration>", "not XML"),
+                          ('<configuration><appSettings><add key="K" value="1" /><add key="K" value="2" />'
+                           '</appSettings></configuration>', "more than once"),
+                          ("<configuration><appSettings><add key='K' value='1' /></appSettings></configuration>",
+                           "edit it by hand"),
+                          ('<configuration><appSettings><!-- <add key="K" value="3" /> --></appSettings>'
+                           '</configuration>', "edit it by hand")):
+            with self.subTest(msg):
+                p = self.cfg(text)
+                r = run("revitconfig", p, self.path("bak"), "K", "3")
+                self.assertEqual(r.returncode, 1)
+                self.assertIn(msg, r.stderr)
+                with open(p, encoding="utf-8") as fh:
+                    self.assertEqual(fh.read(), text)
+                self.assertFalse(os.path.exists(self.path("bak")))
+        r = run("revitconfig", self.path("none.config"), self.path("bak"), "K", "3")
+        self.assertEqual(r.returncode, 1)
+
+
 class DynamoSettings(Tmp):
     def test_creates_and_updates(self):
         p = self.path("DynamoSettings.xml")

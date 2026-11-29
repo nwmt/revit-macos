@@ -3,6 +3,7 @@
 # so ./revit sees it as running before the lock is free again. Revit itself runs without the lock. It writes the mark of
 # ./revit start, so nothing starts a second Revit meanwhile; the mark stays when Revit is only slow. Exit code 75: the lock is busy.
 # Usage: ./scripts/launch.sh <year> <bottle> [backend: default|d3dmetal|dxmt|wined3d|dxvk] [file.rvt/.rfa, Windows path]
+# A bottle set to network=offline starts with no internet (scripts/offline-start.sh).
 # Logs: logs/<bottle>/<time>-debug/ (stdout.log, wine.cxlog, pid). CX_DEBUGMSG=… changes the Wine channels.
 # Revit's journals: drive_c/users/crossover/AppData/Local/Autodesk/Revit/Autodesk Revit <year>/Journals
 set -uo pipefail
@@ -13,6 +14,15 @@ revit_bottle_name_ok "$2" || usage_die "Bottle name may contain only letters, di
 BE="${3:-default}"; FILE="${4:-}"
 lock_take --busy-exit 75 "launch.sh $YEAR $2"
 bottle_guard must_exist "$YEAR" "$2"
+# a bottle set to network=offline (./revit set): the whole run again under scripts/offline-start.sh (no internet), as
+# the Revit app does. Under the lock: the run inherits it (fd 9), and the mode cannot change meanwhile. A mode file that
+# says anything but online counts as offline, as in the Revit app
+NF="$(bottle_path "$2")/revit-macos/network"
+if [ -z "${REVIT_OFFLINE_RUN:-}" ] && in_list network ${STEPS[@]+"${STEPS[@]}"} && [ -e "$NF" ] \
+   && [ "$(cat "$NF" 2>/dev/null)" != online ]; then
+  exec /bin/sh "$ROOT/scripts/offline-start.sh" "$CX" "$(bottle_path "$2")" "$YEAR" \
+    /usr/bin/env REVIT_OFFLINE_RUN=1 /bin/bash "$ROOT/scripts/launch.sh" "$@"
+fi
 wine_init "$2"
 MARK="$B/revit-macos/open-start"   # the mark of ./revit start and open: a button or a file now must not make a second Revit
 ! revit_attempt_fresh "$MARK" || die "Revit $YEAR is starting. Wait for it, or quit it, then try again."

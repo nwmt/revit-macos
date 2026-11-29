@@ -160,6 +160,15 @@ Revit 2023 and newer
 newer it also downloads a fresh WebView2 runtime; if that download fails, it stops with "no fresh WebView2 runtime".
 Then check the internet connection and run it again.
 
+### Without internet, Home never finishes loading and nothing can be clicked
+
+Revit 2027
+
+Revit waits for its cloud config from Autodesk. A bottle installed with this version keeps a copy after one start
+with internet, and uses it after about a minute of trying.
+
+**Solution:** start Revit once with internet, open Home, quit. A bottle installed earlier: `./revit rebuild 2027`.
+
 ### Web panels sometimes redraw when another web window opens
 
 Revit 2026, 2027

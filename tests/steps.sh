@@ -104,7 +104,7 @@ reset; in_repo 'load_profile 2020; profile_json; load_profile 2027; profile_json
 check "profile_json: one JSON object per profile, with its lists" eval '/usr/bin/perl -MJSON::PP -ne '"'"'my $j = decode_json($_);
   exit 1 unless ref $j->{STEPS} eq "ARRAY" && ref $j->{PKGS} eq "ARRAY" && ref $j->{RICHEDIT} eq "ARRAY"; print "$j->{YEAR} ",
   scalar @{$j->{STEPS}}, " $j->{STEPS}[0] ", scalar @{$j->{PKGS}}, " $j->{DOTNET} [$j->{ENSCAPE}] $j->{RVTFIX_ENV}[0]\n"'"'"' <<<"$OUT" |
-  tr "\n" "|" | grep -qxF "2020 25 netfx 0 netfx47 [3] RVTFIX_CEF_ARGS=|2027 28 vc 32 net10 [4] |"'
+  tr "\n" "|" | grep -qxF "2020 25 netfx 0 netfx47 [3] RVTFIX_CEF_ARGS=|2027 30 vc 32 net10 [4] |"'
 reset; mkdir -p "$T/real"; ln -s "$T/real" "$T/link"; ln -s "$T/nowhere" "$T/dangling"
 in_repo 'for p in "$HOME/not/there/yet" "'"$T"'/link/sub" "'"$T"'/dangling"; do free_gb "$p"; volume_id "$p"; done'
 check "free_gb and volume_id: a number for a path that is not there, a link, a link to nothing" \
@@ -690,6 +690,41 @@ extras_world; extras_run; echo back > "$EA/$E1"; ok_pkgs; expect "pkgs alone on 
 check "pkgs alone on an extras-off bottle: off again" eval '[ ! -e "$EA/$E1" ] && [ "$(cat "$ES/$E1")" = back ]'
 extras_world; extras_run; echo half > "$EA/$E1"; steel_pkgs; check "pkgs that failed: the kept manifest stays" eval '[ "$(cat "$ES/$E1")" = e ] && [ -f "$EA/$E1" ]'
 extras_world; echo back > "$EA/$E1"; steel_pkgs; check "pkgs on a bottle never set: extras left to the step" test -f "$EA/$E1"
+
+# cfgcache: ConfigCacheFolder in Revit.exe.config (tools/revitconfig.py), the original kept once, the folder made;
+# network: the mode file, offline only with a saved cloud config, the Revit app again outside an install
+NR="$BOTTLES/rvt2027-t/drive_c/Program Files/Autodesk/Revit 2027"; NC="$BOTTLES/rvt2027-t/drive_c/ProgramData/revit-macos/rvtcfg"
+NM="$BOTTLES/rvt2027-t/revit-macos/network"; NB="$BOTTLES/rvt2027-t/revit-macos/backup/Revit.exe.config.orig"
+net_world() { # a 2027 bottle with a Revit.exe.config; make-apps.sh records its call and fails while $T/apps-fail exists
+  reset; mkbottle rvt2027-t 2027 2027
+  printf '<?xml version="1.0"?>\r\n<configuration>\r\n  <appSettings>\r\n    <add key="A" value="1" />\r\n  </appSettings>\r\n</configuration>\r\n' > "$NR/Revit.exe.config"
+  printf '#!/bin/bash\necho "make-apps $*" >> "%s"\n[ ! -e "%s" ]\n' "$CALLS" "$T/apps-fail" > "$R/scripts/make-apps.sh"
+}
+net_world; cp "$NR/Revit.exe.config" "$T/orig.config"; run_steps 2027 rvt2027-t cfgcache
+expect "cfgcache" 0 'ConfigCacheFolder=C:\ProgramData\revit-macos\rvtcfg: added'
+check "cfgcache: the key in appSettings, the original kept, the folder made" eval 'grep -qF "    <add key=\"ConfigCacheFolder\" value=\"C:\\ProgramData\\revit-macos\\rvtcfg\" />" "$NR/Revit.exe.config" &&
+  cmp -s "$NB" "$T/orig.config" && [ -d "$NC" ]'
+run_steps 2027 rvt2027-t cfgcache; expect "cfgcache again: unchanged" 0 "rvtcfg: unchanged"
+check "cfgcache again: one key, the original still the original" eval '[ "$(grep -c ConfigCacheFolder "$NR/Revit.exe.config")" = 1 ] && cmp -s "$NB" "$T/orig.config"'
+net_world; echo '<configuration></configuration>' > "$NR/Revit.exe.config"; run_steps 2027 rvt2027-t cfgcache
+expect "cfgcache: no appSettings fails" 1 "cfgcache"; check "cfgcache: the log says why, no backup" eval 'grep -q "no <appSettings>" "$RUN/cfgcache.log" && [ ! -e "$NB" ]'
+net_world; rm "$NR/Revit.exe.config"; run_steps 2027 rvt2027-t cfgcache; expect "cfgcache: no Revit.exe.config fails" 1 "cfgcache"
+net_world; run_steps 2027 rvt2027-t network; expect "network with no value: online, nothing written" 0 "network online"
+check "network with no value: no mode file, no app" eval '[ ! -e "$NM" ] && not_called make-apps'
+STEP_ENV=(REVIT_NETWORK=offline); run_steps 2027 rvt2027-t network; expect "network=offline before Revit saved its config fails" 1 "network"
+check "network=offline without a config: the log says why, the mode stays, no app" eval 'grep -q "start Revit 2027 once with internet" "$RUN/network.log" && [ ! -e "$NM" ] && not_called make-apps'
+check "network=offline without a config: the cache folder is set up anyway" eval 'grep -q ConfigCacheFolder "$NR/Revit.exe.config" && [ -d "$NC" ]'
+echo '{}' > "$NC/155b01e6d2_config.json"; : > "$T/apps-fail"; STEP_ENV=(REVIT_NETWORK=offline); run_steps 2027 rvt2027-t network
+expect "network=offline: the Revit app not made fails the step" 1 "network"; check "network=offline, no app: the mode stays online" test ! -e "$NM"
+rm "$T/apps-fail"; STEP_ENV=(REVIT_NETWORK=offline); run_steps 2027 rvt2027-t network; expect "network=offline" 0 "network offline"
+check "network=offline: the mode file, the Revit app again" eval '[ "$(cat "$NM")" = offline ] && called "make-apps 2027 rvt2027-t --revit-only"'
+run_steps 2027 rvt2027-t network; expect "network with no value on an offline bottle: stays" 0 "network offline"
+: > "$CALLS"; STEP_ENV=(REVIT_NETWORK=online); run_steps 2027 rvt2027-t network; expect "network=online" 0 "network online"
+check "network=online: the mode file, no app needed" eval '[ "$(cat "$NM")" = online ] && not_called make-apps'
+STEP_ENV=(REVIT_NETWORK=off); run_steps 2027 rvt2027-t network; expect "network: an unknown value fails" 1 "network"
+check "network: an unknown value leaves the mode" eval '[ "$(cat "$NM")" = online ] && grep -q "unknown REVIT_NETWORK=off" "$RUN/network.log"'
+STEP_ENV=(REVIT_NETWORK=offline INSTALL_PARENT=1); : > "$CALLS"; run_steps 2027 rvt2027-t network; expect "network=offline under an install" 0 "network offline"
+check "network under an install: no Revit app (the plan's apps comes later)" not_called "make-apps"
 
 # pkgs on 2027 (UI_LANGS): the other interface languages in Revit's folder are left out, REVIT_LANG kept
 lang_pkgs() { # one ADIX package with three language folders and a language folder of an add-in
@@ -1559,6 +1594,7 @@ run_make_apps 2026 rvt2026-t; expect "make-apps 2026: the Revit Viewer app from 
 check "make-apps 2026: no theme part (no step theme)" eval '! grep -q "revit-macos/theme" "$H/Applications/Revit 2026 (rvt2026-t).app/Contents/Resources/script.txt"'
 check "make-apps 2026: watch-server first, from its copy in the bottle" eval 'grep -q "^do shell script \"(cd ~ && : revit-macos/watch-server; \[ -f .*/rvt2026-t/revit-macos/watch-server.pl. \] && /usr/bin/perl .* 7>&- 8>&- 9>&-; .*Revit.exe" "$H/Applications/Revit 2026 (rvt2026-t).app/Contents/Resources/script.txt" &&
   cmp -s "$R/scripts/watch-server.pl" "$BOTTLES/rvt2026-t/revit-macos/watch-server.pl"'
+check "make-apps 2026: no network part (no step network)" eval '! grep -q "revit-macos/network" "$H/Applications/Revit 2026 (rvt2026-t).app/Contents/Resources/script.txt" && [ ! -e "$BOTTLES/rvt2026-t/revit-macos/offline-start.sh" ]'
 check "make-apps 2026: watch-server only in the Revit app" eval '! grep -q watch-server "$H/Applications/Revit Viewer 2026 (rvt2026-t).app/Contents/Resources/script.txt"'
 # each app is built in a hidden <title> (<bottle>).new.app and replaces the old one only when complete
 APP27="$H/Applications/Revit 2027 (rvt2027-t).app"
@@ -1566,8 +1602,10 @@ reset; make_apps_sandbox 2027 rvt2027-t "Revit 2027"; run_make_apps 2027 rvt2027
 expect "make-apps 2027 with the step theme" 0 "done: ~/Applications/Revit 2027 (rvt2027-t).app"
 check "make-apps: built in the hidden .new.app, none left" eval 'called "osacompile [$H/Applications/.Revit 2027 (rvt2027-t).new.app]" &&
   [ ! -e "$H/Applications/.Revit 2027 (rvt2027-t).new.app" ] && [ -f "$APP27/Contents/Resources/script.txt" ]'
-check "make-apps 2027: watch-server, the theme part, then Revit" grep -q "^do shell script \"(cd ~ && : revit-macos/watch-server;.*revit-macos/theme.*themeset.exe.*Revit.exe" "$APP27/Contents/Resources/script.txt"
+check "make-apps 2027: watch-server, the theme part, then Revit" grep -q "^do shell script \"(cd ~ && : revit-macos/network;.*else : revit-macos/watch-server;.*revit-macos/theme.*themeset.exe.*Revit.exe" "$APP27/Contents/Resources/script.txt"
 check "make-apps 2027: the copy of watch-server in the bottle" cmp -s "$R/scripts/watch-server.pl" "$BOTTLES/rvt2027-t/revit-macos/watch-server.pl"
+check "make-apps 2027: the network part around it all, the copy of offline-start.sh in the bottle" eval 'grep -q "^do shell script \"(cd ~ && : revit-macos/network; if .*/rvt2027-t/revit-macos/network.*offline-start.sh.* 2027 /bin/sh -c .*revit-macos/watch-server.*; else : revit-macos/watch-server;.*Revit.exe.*; fi) >/dev/null 2>&1 &\"$" "$APP27/Contents/Resources/script.txt" &&
+  cmp -s "$R/scripts/offline-start.sh" "$BOTTLES/rvt2027-t/revit-macos/offline-start.sh"'
 echo old > "$APP27/old"; mv "$BOTTLES/rvt2027-t/revit-macos" "$T/rm-saved"; : > "$BOTTLES/rvt2027-t/revit-macos"; run_make_apps 2027 rvt2027-t
 expect "make-apps: watch-server cannot be copied → 1" 1 ""
 check "make-apps: no copy, the old app kept" eval '[ -f "$APP27/old" ] && [ ! -e "$H/Applications/.Revit 2027 (rvt2027-t).new.app" ]'
@@ -1610,6 +1648,21 @@ if [ -x /usr/bin/osacompile ] && [ -x /usr/bin/osascript ]; then
   check "app, themeset fails: Revit still starts" eval 'grep -q "themeset.exe" "$CALLS" && grep -q "Revit.exe" "$CALLS"'
   rm "$TD/themeset.exe"; osa_run
   check "app, no themeset.exe: no themeset, Revit starts" eval '! grep -q "themeset.exe" "$CALLS" && grep -q "Revit.exe" "$CALLS"'
+  # network=offline: the same app runs it all through offline-start.sh, under sandbox-exec (not where this shell runs in
+  # a sandbox of its own: macOS allows none inside one). -k0 says no server runs; Revit.exe tries an outside address
+  if /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true 2>/dev/null; then
+    printf '#!/bin/bash\necho "wineserver $*" >> "%s"\n[ "$1" != -k0 ]\n' "$CALLS" > "$Q/bin/wineserver"
+    rule "Revit.exe" 0 "/usr/bin/perl -MIO::Socket::INET -e 'IO::Socket::INET->new(PeerAddr => \"192.0.2.1:9\", Timeout => 1) or print \"connect: \$!\\n\"' >> '$CALLS'"
+    echo offline > "$BOTTLES/rvt2027-t/revit-macos/network"; osa_run; wait_for 3 grep -q "connect:" "$CALLS"
+    check "app, network=offline: Revit starts, an outside address is refused" eval 'grep -q "Revit.exe" "$CALLS" && grep -q "^connect: Operation not permitted" "$CALLS"'
+    : > "$CALLS"; printf 'offline \n' > "$BOTTLES/rvt2027-t/revit-macos/network"; osa_run; wait_for 3 grep -q "connect:" "$CALLS"
+    check "app, a mode file that is not online: offline" grep -q "^connect: Operation not permitted" "$CALLS"
+    rm "$BOTTLES/rvt2027-t/revit-macos/offline-start.sh"; osa_run
+    check "app, network=offline, no copy of offline-start.sh: nothing starts" eval '! grep -q "Revit.exe" "$CALLS" && ! grep -q wineserver "$CALLS"'
+    /usr/bin/pkill -f "Revit cannot start without internet" 2>/dev/null   # its alert
+    echo online > "$BOTTLES/rvt2027-t/revit-macos/network"; osa_run
+    check "app, network=online with no copy: Revit starts as before" grep -q "Revit.exe" "$CALLS"
+  fi
 fi
 
 # ---- python-mcp: the Mac side's Python and venv (scripts/lib/pymcp.sh) ----

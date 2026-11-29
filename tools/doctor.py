@@ -59,7 +59,7 @@ NDP_KEY = "Software\\Microsoft\\NET Framework Setup\\NDP\\v4\\Full"
 # keys from Revit.exe's AppDefaults first, LogPixels from DESKTOP_KEY (user.reg), then FONTS_HKLM (system.reg), then 96
 SETTING_STEPS = ("retina", "mackeys", "theme", "steel")
 # steps whose absence or failure ./revit set mends, not a rebuild (SETTING_STEPS also turns on the display and keys checks)
-NOT_REBUILD_STEPS = SETTING_STEPS + ("gdrive", "extras")
+NOT_REBUILD_STEPS = SETTING_STEPS + ("gdrive", "extras", "network")
 MAC_DRIVER = "Software\\Wine\\Mac Driver"
 MAC_DRIVER_APP = "Software\\Wine\\AppDefaults\\Revit.exe\\Mac Driver"
 DESKTOP_KEY = "Control Panel\\Desktop"
@@ -83,6 +83,8 @@ VERIFIED_BUILD_YEARS = (2025, 2027)   # 2026-10-17: 2025.5 and 2027.3 matched; y
 APP_SCRIPT = re.compile(r"'((?:[^']|'\\\\'')*/bin/wine)' --bottle '([^']*)'")
 APP_THEME = "revit-macos/theme"   # in the Revit app's script when it sets the theme before Revit starts (make-apps.sh)
 APP_WATCH = "revit-macos/watch-server"   # in the Revit app's script when it starts the server under watch-server
+APP_NETWORK = "revit-macos/network"   # in the Revit app's script when it reads the network mode at start (make-apps.sh)
+CFGCACHE = "drive_c/ProgramData/revit-macos/rvtcfg"   # the step cfgcache: Revit saves its cloud config there
 WATCH = "scripts/watch-server.pl"   # in the repo; its first line names its version, as the copy in the bottle does
 WINESERVER_CLASSES = ("normal", "crashed", "signal", "other")   # wineserver.last (watch-server.pl)
 THEME_DIR = "drive_c/Program Files/revit-macos"   # the step theme: themeset.exe and the mode file "theme"
@@ -166,6 +168,7 @@ FIXES = {
     "pkgs": _fix("parts of Revit are missing"),
     "asc": _fix("\"Autodesk Shared Components bundle is missing\" on start"),
     "revitini": _fix("RealDWG does not load (2024, 2025), or there are no templates (2027)"),
+    "cfgcache": _fix("without internet Revit's Home hangs", why="the network check reads Revit.exe.config"),
     "register": _fix("Revit is not registered with Autodesk licensing"),
     "ncryptshim": _fix("Revit crashes on start and on save",
                        lambda p, y: [("shim", "ncryptshim", "revit", f"{rd(y)}/ncrypt.dll")]),
@@ -208,6 +211,7 @@ FIXES = {
     "extras": _fix("energy, structural analysis and cloud add-ins load at every start",
                    why="the settings group reads the manifests"),
     "gdrive": _fix("links to files on Google Drive's G: do not open", why="the G: check reads the bottle"),
+    "network": _fix("Revit reaches the internet although it was set not to", why="the network check reads the bottle"),
     "revitlookup": _fix("RevitLookup", why="the add-ins checks list it"),
     "pyrevit": _fix("pyRevit", why="the add-ins checks list it"),
     "trust": _fix("Revit asks about signed add-ins on every start"),
@@ -624,6 +628,7 @@ def apps(ctx):
                 a["wine"], a["bottle"], a["wine_exists"] = wine, m.group(2), os.path.isfile(wine)
             a["theme"] = bool(a["script"]) and APP_THEME in src
             a["watch"] = bool(a["script"]) and APP_WATCH in src
+            a["network"] = bool(a["script"]) and APP_NETWORK in src
         out[key] = a
     others = []   # the Sign-In apps of other bottles: every one of them takes the same adskidmgr:// link
     for app in sorted(glob.glob(os.path.join(ctx.home, "Applications", "Autodesk Sign-In (*).app"))):
@@ -979,6 +984,8 @@ def collect_bottle(ctx):
         b["steel"] = collect_steel(p, ctx.year)
     if "extras" in (ctx.profile.get("STEPS") or []) and ctx.profile.get("EXTRAS"):
         b["extras"] = collect_extras(p, ctx.year, ctx.profile["EXTRAS"])
+    if "network" in (ctx.profile.get("STEPS") or []):
+        b["network"] = collect_network(p, ctx.year)
     return b
 
 
@@ -1543,6 +1550,50 @@ def collect_extras(p, year, extras):
             "away": sum(os.path.isfile(os.path.join(stash, *m.split("/"))) for m in extras)}
 
 
+def collect_network(p, year):
+    """As the steps cfgcache and network leave it (scripts/steps/network.sh): the mode (None: never set), whether
+    Revit.exe.config has the cache folder, whether Revit saved a config there, whether the Revit app's copy of
+    scripts/offline-start.sh is in the bottle."""
+    try:
+        with open(os.path.join(p, "revit-macos/network"), encoding="utf-8") as fh:
+            mode = fh.read().rstrip("\n")   # as the shell's $(cat): only the trailing newlines go
+        mode = "online" if mode == "online" else "offline"   # the launchers: anything but online is offline
+    except FileNotFoundError:
+        mode = None
+    except OSError:
+        mode = "offline"
+    try:
+        with open(os.path.join(p, rd(year), "Revit.exe.config"), encoding="utf-8-sig", errors="replace") as fh:
+            key = 'key="ConfigCacheFolder"' in fh.read()
+    except OSError:
+        key = False
+    return {"mode": mode, "key": key, "cache": bool(glob.glob(os.path.join(p, CFGCACHE, "*_config.json"))),
+            "helper": os.path.isfile(os.path.join(p, "revit-macos/offline-start.sh"))}
+
+
+def network_checks(f, b):
+    """bottle.network: set to offline (./revit set network=offline), whether the Revit app and the bottle have what
+    it needs; online, a note only when it was set."""
+    n = b.get("network")
+    if not n:
+        return []
+    cmd, app = f"./revit set {f['year']}{f['sfx']}", (b.get("apps") or {}).get("revit") or {}
+    mk = f"scripts/make-apps.sh {f['year']} {f['bottle']}"
+    if n["mode"] != "offline":   # a missing cfgcache shows as a step not run
+        return [Check("bottle.network", "info", "Revit uses the internet",
+                      fix=f"{cmd} network=offline to work without it")] if n["mode"] == "online" else []
+    if app.get("script") and not app.get("network"):
+        return [Check("bottle.network", "warn", "set to work without internet, but the Revit app is older and starts "
+                      "Revit with internet", fix=f"{mk} makes it again")]
+    if not n["helper"]:
+        return [Check("bottle.network", "warn", "set to work without internet, but the Revit app's part for it is "
+                      "missing: the app starts nothing", fix=f"{mk} makes it again")]
+    if not n["key"] or not n["cache"]:
+        return [Check("bottle.network", "warn", "set to work without internet, but Revit has no saved cloud config: "
+                      "Home hangs", fix=f"{cmd} network=online, start Revit once, quit, then {cmd} network=offline")]
+    return [Check("bottle.network", "info", "no internet: Revit reaches only this Mac", fix=f"{cmd} network=online")]
+
+
 def extras_checks(f, b):
     """The built-in add-ins step extras moves (energy, structural analysis, cloud): one note, or a warning when some
     came back while the bottle is set to off."""
@@ -1919,7 +1970,7 @@ def bottle_checks(f):
     out += app_checks(f, b)
     out += install_checks(f, b) + since_install(f, b)
     if b.get("revit_exe"):
-        out += fixes_checks(f, b) + settings_checks(f, b) + steel_checks(f, b) + extras_checks(f, b) + theme_checks(f, b) + gdrive_checks(f, b) + wineserver_checks(f, b) + addin_checks(f) + pyrevit_config_checks(f, b) + mcp_checks(f, b) + pyrevit_agent_checks(f, b) + pymcp_checks(f, b)
+        out += fixes_checks(f, b) + settings_checks(f, b) + steel_checks(f, b) + extras_checks(f, b) + network_checks(f, b) + theme_checks(f, b) + gdrive_checks(f, b) + wineserver_checks(f, b) + addin_checks(f) + pyrevit_config_checks(f, b) + mcp_checks(f, b) + pyrevit_agent_checks(f, b) + pymcp_checks(f, b)
     return out + logs_checks(f, b)
 
 

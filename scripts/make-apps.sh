@@ -11,7 +11,9 @@
 # link carries a one-time code: it is never logged. The Revit app first starts the bottle's wineserver under
 # scripts/watch-server.pl (a copy in <bottle>/revit-macos), which writes down how it ends. Where the profile has the
 # step theme (2027), it then sets the bottle's Windows theme from the Mac's look (themeset.exe in the bottle, when its
-# mode file says mac), so Revit starts in it. Each app is built beside the old one and replaces it only when complete.
+# mode file says mac), so Revit starts in it. Where it has the step network (2027), the Revit app reads the bottle's
+# mode at each start and, set to offline, runs all of that with no internet (scripts/offline-start.sh, a copy in the
+# bottle). Each app is built beside the old one and replaces it only when complete.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; . "$ROOT/scripts/lib/common.sh"
 REVIT_ONLY=0; [ $# -eq 3 ] && [ "$3" = --revit-only ] && REVIT_ONLY=1
@@ -41,16 +43,31 @@ watch_prefix() { # the Revit app's first part, every year: the bottle's wineserv
   local w="$B/revit-macos/watch-server.pl"
   printf '%s' ": revit-macos/watch-server; [ -f $(sq "$w") ] && /usr/bin/perl $(sq "$w") $(sq "$CX") $(sq "$B") 7>&- 8>&- 9>&-; "
 }
+network_copy() { # the Revit app's copy of scripts/offline-start.sh in the bottle, where the profile has the step network
+  local d="$B/revit-macos"
+  in_list network ${STEPS[@]+"${STEPS[@]}"} || return 0
+  mkdir -p "$d" && cp "$ROOT/scripts/offline-start.sh" "$d/offline-start.sh.new" && mv "$d/offline-start.sh.new" "$d/offline-start.sh"
+}
+network_line() { # $1 = what the Revit app runs (watch-server, theme, Revit): as it is, or, where the profile has the step
+  # network, read the bottle's mode at every start: no mode file (a bottle never set) or online runs it as it is;
+  # anything else (offline, a file that cannot be read) through the copy of offline-start.sh (no internet). A copy
+  # that is gone starts nothing and says so
+  local f="$B/revit-macos/network" h="$B/revit-macos/offline-start.sh"
+  in_list network ${STEPS[@]+"${STEPS[@]}"} || { printf '%s' "$1"; return 0; }
+  printf '%s' ": revit-macos/network; if [ -e $(sq "$f") ] && [ \"\$(cat $(sq "$f") 2>/dev/null)\" != online ]; then if [ -f $(sq "$h") ]; then /bin/sh $(sq "$h") $(sq "$CX") $(sq "$B") $YEAR /bin/sh -c $(sq "$1"); else /usr/bin/osascript -e 'display alert \"Revit $YEAR\" message \"Revit cannot start without internet: part of this app is missing. Run ./revit doctor $YEAR.\"'; fi; else $1; fi"
+}
 unix_path() { local p="${1#[Cc]:}"; echo "$B/drive_c${p//\\//}"; }   # C:\a\b → <bottle>/drive_c/a/b
 
 make_app() { # $1 = app title, $2 = Windows exe path, $3 = arguments, $4 = icon (Windows path, may be empty). Built in a
   # hidden .new.app (osacompile makes an app only for a path ending in .app), which replaces the old app when complete
   local app="$HOME/Applications/$1 ($NAME).app" tmp="$HOME/Applications/.$1 ($NAME).new.app" line pre=""
-  if [ "$1" = "Revit $YEAR" ]; then watch_copy || return 1; pre="$(watch_prefix)$(theme_prefix)"; fi
+  if [ "$1" = "Revit $YEAR" ]; then watch_copy && network_copy || return 1; pre="$(watch_prefix)$(theme_prefix)"; fi
   rm -rf "$tmp"
   # The redirect covers the whole ( ) group: with `cd ~ && wine … >/dev/null &` the backgrounded shell keeps
   # do shell script's output pipe open, so the applet waits (and sits in the Dock) until Revit quits.
-  line="(cd ~ && $pre$(sq "$CXW") --bottle $(sq "$NAME") $(sq "$2") $3) >/dev/null 2>&1 &"
+  line="$pre$(sq "$CXW") --bottle $(sq "$NAME") $(sq "$2") $3"
+  [ "$1" != "Revit $YEAR" ] || line="$(network_line "$line")"
+  line="(cd ~ && $line) >/dev/null 2>&1 &"
   if ! make_app_in "$tmp" "$1" "$line" "$4"; then rm -rf "$tmp"; return 1; fi
   rm -rf "$app" && mv "$tmp" "$app" || { rm -rf "$tmp"; return 1; }
   touch "$app"
