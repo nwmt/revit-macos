@@ -27,8 +27,10 @@ EXTRAS=(EnergyAnalysis/EnergyAnalysis.addin EnergyModelGuide/Autodesk.EnergyMode
   TotalCarbonAnalysis/Autodesk.TotalCarbonAnalysis.addin RaaSForRevit/Autodesk.Revit.CloudRendering.addin
   TwinmotionForRevit/Autodesk.TwinmotionForRevit.addin)
 UI_LANGS="en-US ru-RU"              # the other 12 interface languages (770 MB) are left out (step pkgs)
-# no My Insights tab on Revit Home (DisableProductFeedback is left alone: Autodesk's 2027 pages disagree on its values)
-REVITINI=(Language.Select=ENU Misc.DisableMyInsights=1)
+# Revit Home without My Insights and without creating cloud projects; no cloud parameters service
+# (DisableProductFeedback is left alone: Autodesk's 2027 pages disagree on its values)
+REVITINI=(Language.Select=ENU Misc.DisableMyInsights=1 Misc.DisableProjectCreationInHome=1
+  Misc.EnableParametersService=0)
 THEME=1
 RICHEDIT=(msftedit riched20 usp10 msls31)
 RVTFIX_ENV=()
