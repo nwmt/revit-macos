@@ -27,13 +27,17 @@ step_pyrevit() { # pyRevit 4.8.12 for 2020 (its IPY277 engine runs on .NET 4.7; 
   accept_codes "$rc" 0 || { echo "the pyRevit installer returned $rc"; return 1; }
   [ -z "$PYREVIT_ATTACH" ] || w "$pyr" attach master "$PYREVIT_ATTACH" "$YEAR" || return 1
   # 4.8 leaves only the admin config in ProgramData and copies it to the user's on Revit start; under Wine that copy
-  # does not happen and every setting lives in memory only (lost on Reload). The copy is made here, an existing one kept
-  local adm="$B/drive_c/ProgramData/pyRevit/pyRevit_config.ini" usr="$B/$PYREVIT_CONFIG_REL"
-  case "$PYREVIT" in pyrevit48/*)
-    [ -e "$usr" ] || [ ! -f "$adm" ] || { mkdir -p "$(dirname "$usr")" && cp "$adm" "$usr"; } || return 1 ;;
-  esac
+  # does not happen and every setting lives in memory only (lost on Reload). The copy is made here for every version
+  # (pyRevit takes the admin config only while the user has none), an existing one kept
+  local adm="$B/drive_c/ProgramData/pyRevit/pyRevit_config.ini" usr="$B/$PYREVIT_CONFIG_REL" kv
+  [ -e "$usr" ] || [ ! -f "$adm" ] || { mkdir -p "$(dirname "$usr")" && cp "$adm" "$usr"; } || return 1
+  # no usage reports and no update checks: pyRevit's defaults are off; written out so a later default cannot turn them on
+  [ -e "$usr" ] || { mkdir -p "$(dirname "$usr")" && : > "$usr"; } || return 1
+  for kv in telemetry.active telemetry.active_app telemetry.include_hooks core.checkupdates core.autoupdate; do
+    python3 -I "$ROOT/tools/pyrevit_ini.py" set "$usr" "${kv%%.*}" "${kv#*.}" false || return 1
+  done
   w "$pyr" attached | tr -d '\r'
-  detail "$(basename "$PYREVIT")"
+  detail "$(basename "$PYREVIT"); telemetry and update checks off"
 }
 
 step_trust() { # "This signed add-in has been found" → "Always Load" puts the signer's certificate into the user's
@@ -191,14 +195,26 @@ enscape3() { # Enscape 3.4.4 (Revit 2019–2023). Without UI its MSI needs ACCEP
 }
 
 enscape4() { # Enscape 4.18 LTS for Revit 2027; the renderer is its own process, Enscape.RendererHost.exe.
-  # Chaos Installer without UI: -auto installs the default set (Enscape, Chaos Unified Login, Cosmos, …) and accepts the
-  # Enscape EULA — run this step only if you accept it
-  local i="$DATA/installers" s32="$B/drive_c/windows/system32" rc tmp svc n d c
+  # Chaos Installer without UI: -quiet=1 with a config file installs the Revit plugin with its default set (Chaos
+  # Unified Login, Cosmos, …), usage reports off by default (ANONYMIZED_TELEMETRY=0; PERSONALIZED_TELEMETRY needs it; a
+  # choice already in the user's Enscape settings wins), and
+  # accepts the Enscape EULA — run this step only if you accept it
+  local i="$DATA/installers" s32="$B/drive_c/windows/system32" rc tmp svc n d c kv
   local a='HKCU\Software\Wine\AppDefaults\Enscape.RendererHost.exe\DllOverrides'
   eula_ok enscape || { echo "The Enscape installer accepts the Enscape EULA. To accept it: REVIT_ACCEPT_EULA=enscape (./revit addins <year> --only enscape --accept-eula enscape)"; return 1; }
   command -v 7zz >/dev/null || { echo "7zz required: brew install sevenzip"; return 1; }
   [ -f "$i/addins/enscape/Enscape-4.18.2.1657-lts.exe" ] || { echo "no installers/addins/enscape/Enscape-4.18.2.1657-lts.exe"; return 1; }
-  run_exe Enscape-setup "$i/addins/enscape/Enscape-4.18.2.1657-lts.exe" -gui=0 -auto; rc=$?
+  {
+    printf '<DefValues>\r\n'
+    for kv in 'LOCALE|en-US' 'STDROOT|C:\Program Files\Enscape' INSTALL_REVIT\|1 INSTALL_ARCHICAD\|0 INSTALL_RHINO\|0 \
+              INSTALL_SKETCHUP\|0 INSTALL_VECTORWORKS\|0 ANONYMIZED_TELEMETRY\|0 PERSONALIZED_TELEMETRY\|0 \
+              LICENSE_TYPE\|0 REMOTE_LICENSE\|0; do
+      printf '  <Value Name="%s" DataType="value">%s</Value>\r\n' "${kv%%|*}" "${kv#*|}"
+    done
+    printf '</DefValues>\r\n'
+  } > "$B/drive_c/enscape-config.xml" || return 1
+  run_exe Enscape-setup "$i/addins/enscape/Enscape-4.18.2.1657-lts.exe" -gui=0 '-configFile=C:\enscape-config.xml' -quiet=1; rc=$?
+  mv "$B/drive_c/enscape-config.xml" "$RUN_DIR/" 2>/dev/null
   cp "$B/drive_c/users/crossover/AppData/Local/Enscape/Logs/Enscape.Installer/"*.log "$RUN_DIR/" 2>/dev/null
   [ -f "$B/drive_c/Program Files/Enscape/RendererHost/Enscape.RendererHost.exe" ] \
     || { echo "the Enscape installer returned $rc and Enscape is not installed"; return 1; }
@@ -228,6 +244,9 @@ enscape4() { # Enscape 4.18 LTS for Revit 2027; the renderer is its own process,
   bottle_env MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=1 MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS=1 || return 1
   # Chaos Unified Login (sign-in) and Cosmos (Asset Library) start from the Windows StartUp folder, which Wine does not
   # run: auto-start services through tools/shims/svcshim instead; Wine starts those with the bottle
+  for c in UnifiedLogin/ulasupervisor.exe Cosmos/cbservice.exe; do
+    [ -f "$B/drive_c/Program Files/Chaos/$c" ] || { echo "the Enscape installer returned $rc and left no Chaos $c"; return 1; }
+  done
   ensure_shim svcshim || return 1
   cp "$(shim_dir)/svcshim/svcshim.exe" "$B/drive_c/Program Files/Chaos/svcshim.exe" || return 1
   for svc in 'ChaosUnifiedLogin|Chaos Unified Login|"C:\Program Files\Chaos\UnifiedLogin\ulasupervisor.exe"' \
@@ -239,7 +258,7 @@ enscape4() { # Enscape 4.18 LTS for Revit 2027; the renderer is its own process,
       w reg add "$k" /v ImagePath /t REG_EXPAND_SZ /d "\"C:\Program Files\Chaos\svcshim.exe\" $c" /f || return 1
   done
   wineserver_kill   # services start with the bottle; this also stops the installer's copies
-  detail "Enscape 4.18 LTS; wminet_utils.dll; Vulkan fixes; d3d11 off and rvtfix for Enscape.RendererHost.exe; Chaos services"
+  detail "Enscape 4.18 LTS for Revit, usage reports off by default; wminet_utils.dll; Vulkan fixes; d3d11 off and rvtfix for Enscape.RendererHost.exe; Chaos services"
 }
 
 enscape_manifest_dir() { if [ "$ENSCAPE" = 4 ]; then addin_dirs | sed -n 3p; else addin_dirs | sed -n 2p; fi; }

@@ -62,6 +62,8 @@ def main(argv):
     elif head is not None:
         while end > head + 1 and not lines[end - 1].strip():   # after the section's last line, before blank lines
             end -= 1
+        if not lines[end - 1].endswith(("\n", "\r")):   # the file's last line, without its line end
+            lines[end - 1] += nl
         lines.insert(end, new)
     else:
         if lines and not lines[-1].endswith(("\n", "\r")):

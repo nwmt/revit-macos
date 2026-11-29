@@ -148,6 +148,44 @@ step_steel() { # Models with links wait 1 to 3 minutes on first open: Steel Conn
   detail "Steel Connections $mode"
 }
 
+extras_apply() { # $1 = on | off: the profile's EXTRAS manifests (AddIns\<folder>\<file>) out of Revit's AddIns or back.
+  # Off: one Autodesk's packages brought back goes too. On: a manifest that is in place again wins, one whose add-in
+  # folder is gone stays away. Prints how many are away
+  local s m n=0 a
+  s="$(extras_stash "$B")"
+  for m in ${EXTRAS[@]+"${EXTRAS[@]}"}; do
+    a="$RD/AddIns/$m"
+    if [ "$1" = off ] && [ -f "$a" ]; then
+      mkdir -p "$(dirname "$s/$m")" && mv -f "$a" "$s/$m" || return 1
+    elif [ "$1" = on ] && [ -f "$s/$m" ] && [ -d "$(dirname "$a")" ]; then
+      if [ -f "$a" ]; then rm -f "$s/$m"; else mv "$s/$m" "$a"; fi || return 1
+    fi
+    [ ! -f "$s/$m" ] || n=$((n + 1))
+  done
+  [ ! -d "$s" ] || find "$s" -depth -type d -empty -delete
+  echo "$n"
+}
+extras_reapply() { # after packages were delivered: a bottle set to off stays off; one never set waits for step extras
+  [ -f "$B/revit-macos/extras" ] && [ "$(extras_mode "$B")" = off ] || return 0
+  extras_apply off > /dev/null
+}
+step_extras() { # Built-in add-ins for work an architect on a Mac does not do here, or that need Autodesk's cloud: energy
+  # and structural analysis, Worksharing Monitor, FormIt, Forma, Autodesk Assistant, carbon analysis, cloud rendering,
+  # Twinmotion (EXTRAS in the profile); fewer add-ins load at start. Off (the default) moves their manifests to
+  # revit-macos/extras-off in the bottle, on puts them back; no Autodesk file changes. Revit's add-in settings do not
+  # cover built-in add-ins. REVIT_EXTRAS=on|off; empty (an install): what the bottle had, off if never set. Revit must
+  # be closed (bottle_guard)
+  local mode="${REVIT_EXTRAS:-}" n
+  [ ${#EXTRAS[@]} -gt 0 ] || { skip "no EXTRAS for Revit $YEAR"; return 0; }
+  [ -n "$mode" ] || mode="$(extras_mode "$B")"
+  case "$mode" in on|off) ;; *) echo "unknown REVIT_EXTRAS=$mode (on, off)"; return 1 ;; esac
+  [ -f "$RD/Revit.exe" ] || { echo "no Revit.exe in this bottle: ./revit rebuild"; return 1; }
+  n="$(extras_apply "$mode")" || return 1
+  mkdir -p "$B/revit-macos" && echo "$mode" > "$B/revit-macos/extras" || return 1
+  detail "built-in extras $mode: $n of ${#EXTRAS[@]} manifests away"
+  [ "$mode" = off ] || [ "$n" = 0 ] || { echo "$n manifests stay away: their add-in folders are gone (./revit rebuild)"; return 1; }
+}
+
 settings_saved() { # $1 = user.reg or system.reg, $2 = key as the file writes it (Software\\Wine\\Mac Driver), $3 = the
   # value's line ("RetinaMode"="y"), or -"Name": no such value there (nor the key). Names and keys in any case, as Wine.
   # Through ENVIRON: awk -v would read the backslashes as escapes

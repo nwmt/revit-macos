@@ -9,11 +9,26 @@ PRODKEY=829S1
 SIGNIN=idmgr
 LICENSING_OK="84"
 STEPS=(vc fonts dotnet licensing svcshim idmgr rvt pkgs asc revitini register ncryptshim webview2 d3d9dxvk richedit
-  tlbpin warpshim gdoff rvtfix wv2fix downloads dynamo retina mackeys theme steel gdrive)
+  tlbpin warpshim gdoff rvtfix wv2fix downloads dynamo retina mackeys theme steel extras gdrive)
 # materials v5, ENU content split into Imperial/Metric, core is CORE+COREADD+COREEXT, sample projects in RCLRVTSMPL;
 # no RET, RSA RoReinf, Generative Design; Dynamo 4.2 (ADIX)
 PKGS="RCLC|RCLCRVT|RVTCPSTLCON|HIVE|DWGSHARED|REX Framework|REX Revit|RSA CommonData|RSA COM|CM5|CMILB5|PrismBaseImageLibrary5|PrismLowImageLibrary5|PrismMediumImageLibrary5|UNITSCHEMAS|UNITSCHEMASLOCALE|RCLEENUI|RCLEENUM|ATF|CORE|COREADD|COREEXT|CLOUD|SHARED|SHAREDRENDER|RVTONLY|RVTONLY_CLOUD|OpenUSD|Addins Manager|RCLRVTSMPL|DYNAMO_CORE|DYNAMO_DOCS"
-REVITINI=(Language.Select=ENU)
+# built-in add-ins step extras moves out (folder/manifest under AddIns): energy and structural analysis, Worksharing
+# Monitor, FormIt, and the cloud ones (Forma, Assistant, carbon analysis, cloud rendering, Twinmotion)
+EXTRAS=(EnergyAnalysis/EnergyAnalysis.addin EnergyModelGuide/Autodesk.EnergyModelGuide.addin
+  HCLoadsAnalysis/Autodesk.HCLoadsAnalysis.addin AnalyticalAutomationTools/AnalyticalAutomationTools.addin
+  MemberForces/Autodesk.MemberForces.Application.addin
+  ResultsManagerExplorer/Autodesk.ResultsBuilder.DBApplication.addin
+  ResultsManagerExplorer/Autodesk.ResultsExplorer.Application.addin
+  ResultsManagerExplorer/Autodesk.StructuralRibbon.Application.addin
+  WorksharingMonitor/Autodesk.WorksharingMonitor.Application.addin FormItConverter/FormItConverterRibbon.addin
+  FormaAnalysisUI/Autodesk.FormaAnalysisUI.addin FormaOpenIn/Autodesk.FormaOpenIn.addin
+  Assistant/Autodesk.Assistant.Loader.addin LCASUIClient/Autodesk.LCASUIClient.addin
+  TotalCarbonAnalysis/Autodesk.TotalCarbonAnalysis.addin RaaSForRevit/Autodesk.Revit.CloudRendering.addin
+  TwinmotionForRevit/Autodesk.TwinmotionForRevit.addin)
+UI_LANGS="en-US ru-RU"              # the other 12 interface languages (770 MB) are left out (step pkgs)
+# no My Insights tab on Revit Home (DisableProductFeedback is left alone: Autodesk's 2027 pages disagree on its values)
+REVITINI=(Language.Select=ENU Misc.DisableMyInsights=1)
 THEME=1
 RICHEDIT=(msftedit riched20 usp10 msls31)
 RVTFIX_ENV=()

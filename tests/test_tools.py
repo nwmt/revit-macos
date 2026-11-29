@@ -162,6 +162,21 @@ class Adix(Tmp):
         self.assertEqual(r.stdout.strip(), "1")
         self.assertTrue(os.path.exists(os.path.join(drive, "Program Files/Autodesk/a.txt")))
 
+    def test_files_skip_other_languages(self):  # language folders right under the given folder; other folders whole
+        drive, rd = self.path("drive_c"), "VFS/ProgramFilesX64/Autodesk/Revit 2027/"
+        p = self.adix([rd + "de-DE/a.dll", rd + "ru-RU/a.dll", rd + "en-US/a.dll", rd + "Revit.exe",
+                       rd + "AddIns/X/de-DE/b.dll", rd + "pt-BR.txt"])
+        r = run("adix", "files", p, drive, "Program Files/Autodesk/Revit 2027", "en-US", "RU-ru")   # any case
+        self.assertEqual(r.stdout.strip(), "5 1")
+        base = os.path.join(drive, "Program Files/Autodesk/Revit 2027")
+        self.assertFalse(os.path.exists(os.path.join(base, "de-DE")))
+        for f in ("ru-RU/a.dll", "en-US/a.dll", "Revit.exe", "AddIns/X/de-DE/b.dll", "pt-BR.txt"):
+            self.assertTrue(os.path.exists(os.path.join(base, f)), f)
+
+    def test_files_languages_need_a_kept_one(self):  # a folder without a language to keep is a usage error
+        r = run("adix", "files", self.adix([]), self.path("drive_c"), "Program Files/Autodesk/Revit 2027")
+        self.assertNotEqual(r.returncode, 0)
+
     def test_refuses_dotdot(self):
         r = run("adix", "files", self.adix(["VFS/ProgramFilesX64/../../evil.txt"]), self.path("drive_c"))
         self.assertNotEqual(r.returncode, 0)
@@ -575,6 +590,11 @@ class PyrevitIni(Tmp):
         p = self.ini("[routes]\nhost = \"127.0.0.1\"\nenabled = true\nHost = \"0.0.0.0\"\n")
         run("pyrevit_ini", "set", p, "routes", "host", '"127.0.0.1"')
         self.assertEqual(self.text(), '[routes]\nhost = "127.0.0.1"\nenabled = true\n')
+
+    def test_last_line_without_its_line_end(self):
+        p = self.ini("[routes]\nport = 48884\n[core]\nbincache = false")
+        run("pyrevit_ini", "set", p, "core", "checkupdates", "false")
+        self.assertEqual(self.text(), "[routes]\nport = 48884\n[core]\nbincache = false\ncheckupdates = false\n")
 
     def test_get_takes_the_last_like_pyrevit(self):
         p = self.ini("[routes]\nhost = \"127.0.0.1\"\nhost = \"0.0.0.0\"\n")

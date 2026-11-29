@@ -59,7 +59,7 @@ NDP_KEY = "Software\\Microsoft\\NET Framework Setup\\NDP\\v4\\Full"
 # keys from Revit.exe's AppDefaults first, LogPixels from DESKTOP_KEY (user.reg), then FONTS_HKLM (system.reg), then 96
 SETTING_STEPS = ("retina", "mackeys", "theme", "steel")
 # steps whose absence or failure ./revit set mends, not a rebuild (SETTING_STEPS also turns on the display and keys checks)
-NOT_REBUILD_STEPS = SETTING_STEPS + ("gdrive",)
+NOT_REBUILD_STEPS = SETTING_STEPS + ("gdrive", "extras")
 MAC_DRIVER = "Software\\Wine\\Mac Driver"
 MAC_DRIVER_APP = "Software\\Wine\\AppDefaults\\Revit.exe\\Mac Driver"
 DESKTOP_KEY = "Control Panel\\Desktop"
@@ -205,6 +205,8 @@ FIXES = {
     "theme": _fix("Revit keeps the theme it got at install when the Mac turns light or dark",
                   why="the theme check reads the bottle's theme file"),
     "steel": _fix("models with links wait 1 to 3 minutes on first open", why="the settings group reads the manifests"),
+    "extras": _fix("energy, structural analysis and cloud add-ins load at every start",
+                   why="the settings group reads the manifests"),
     "gdrive": _fix("links to files on Google Drive's G: do not open", why="the G: check reads the bottle"),
     "revitlookup": _fix("RevitLookup", why="the add-ins checks list it"),
     "pyrevit": _fix("pyRevit", why="the add-ins checks list it"),
@@ -975,6 +977,8 @@ def collect_bottle(ctx):
         b["settings"] = collect_settings(p)
     if "steel" in (ctx.profile.get("STEPS") or []):
         b["steel"] = collect_steel(p, ctx.year)
+    if "extras" in (ctx.profile.get("STEPS") or []) and ctx.profile.get("EXTRAS"):
+        b["extras"] = collect_extras(p, ctx.year, ctx.profile["EXTRAS"])
     return b
 
 
@@ -1524,6 +1528,41 @@ def wineserver_checks(f, b):
                   fix=f"./revit report {f['year']}{f['sfx']}", doc=DOC["report"])]
 
 
+def collect_extras(p, year, extras):
+    """As step extras leaves it (scripts/steps/fixes.sh), from the files: the mode the bottle was set to (None: never)
+    and how many of the profile's manifests are in Revit's AddIns and how many in the bottle's extras-off folder."""
+    addins = os.path.join(p, "drive_c/Program Files/Autodesk", f"Revit {year}", "AddIns")
+    stash = os.path.join(p, "revit-macos/extras-off")
+    try:
+        with open(os.path.join(p, "revit-macos/extras"), encoding="utf-8") as fh:
+            mode = fh.read().strip()
+    except OSError:
+        mode = None
+    return {"mode": mode, "total": len(extras),
+            "here": sum(os.path.isfile(os.path.join(addins, *m.split("/"))) for m in extras),
+            "away": sum(os.path.isfile(os.path.join(stash, *m.split("/"))) for m in extras)}
+
+
+def extras_checks(f, b):
+    """The built-in add-ins step extras moves (energy, structural analysis, cloud): one note, or a warning when some
+    came back while the bottle is set to off."""
+    e = b.get("extras")
+    if not e or e["mode"] is None:
+        return []
+    cmd = f"./revit set {f['year']}{f['sfx']}"
+    if e["mode"] == "on" and e["away"]:
+        return [Check("settings.extras", "warn", f"{e['away']} of the add-ins set to on could not come back",
+                      fix=f"./revit rebuild {f['year']}{f['sfx']}")]
+    if e["mode"] == "on":
+        return [Check("settings.extras", "info", "energy, structural analysis and cloud add-ins on",
+                      fix=f"{cmd} extras=off loads fewer add-ins at start")]
+    if e["here"]:
+        return [Check("settings.extras", "warn", f"{e['here']} of the add-ins set to off are back",
+                      fix=f"{cmd} extras=off")]
+    return [Check("settings.extras", "info", f"energy, structural analysis and cloud add-ins off ({e['away']})",
+                  fix=f"{cmd} extras=on brings them back")]
+
+
 def steel_checks(f, b):
     """Where Steel Connections' manifests are (step steel): one note, or a warning for a state ./revit set does not leave."""
     s = b.get("steel")
@@ -1880,7 +1919,7 @@ def bottle_checks(f):
     out += app_checks(f, b)
     out += install_checks(f, b) + since_install(f, b)
     if b.get("revit_exe"):
-        out += fixes_checks(f, b) + settings_checks(f, b) + steel_checks(f, b) + theme_checks(f, b) + gdrive_checks(f, b) + wineserver_checks(f, b) + addin_checks(f) + pyrevit_config_checks(f, b) + mcp_checks(f, b) + pyrevit_agent_checks(f, b) + pymcp_checks(f, b)
+        out += fixes_checks(f, b) + settings_checks(f, b) + steel_checks(f, b) + extras_checks(f, b) + theme_checks(f, b) + gdrive_checks(f, b) + wineserver_checks(f, b) + addin_checks(f) + pyrevit_config_checks(f, b) + mcp_checks(f, b) + pyrevit_agent_checks(f, b) + pymcp_checks(f, b)
     return out + logs_checks(f, b)
 
 

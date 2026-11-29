@@ -72,7 +72,10 @@ step_pkgs() { # product packages from manifest/app.RVT.xml except RVT (step rvt)
   # through msiexec. The list is the profile's PKGS or ODIS_PKGS ("A|B"): the core without Dynamo, Twinmotion and other
   # languages. Generative Design is needed: its stub .addin ships in RCPRVT, and without the MSI Revit says
   # "GenerativeDesignForRevitApplication does not inherit from IExternalApplication"
-  local names pname ptype pfile pparams tag t0 r rc=0 n extra
+  # UI_LANGS (2027): Revit's interface languages to keep; the other language folders in Revit's own folder (60 MB each)
+  # are left out of the ADIX packages. The interface language (REVIT_LANG) is always kept
+  local names pname ptype pfile pparams tag t0 r rc=0 n left out extra langs=()
+  [ -z "${UI_LANGS:-}" ] || langs=("Program Files/Autodesk/Revit $YEAR" $UI_LANGS "$LANG_UI")
   IFS='|' read -r -a names <<< "${ODIS_PKGS:-$PKGS}"
   python3 -I "$ROOT/tools/odis.py" get "$DIST" "${names[@]}" > "$RUN_DIR/pkgs.tsv" || return 1
   # tab is whitespace to `read`, and empty columns would collapse: split on \037 instead
@@ -80,13 +83,14 @@ step_pkgs() { # product packages from manifest/app.RVT.xml except RVT (step rvt)
     tag="$(echo "$pname" | tr -c 'A-Za-z0-9_\n' '_')"; t0=$SECONDS; r=0
     case "$ptype" in
       ADIX)
-        n="$(python3 -I "$ROOT/tools/adix.py" files "$DIST/$pfile" "$B/drive_c")" || r=1
+        out="$(python3 -I "$ROOT/tools/adix.py" files "$DIST/$pfile" "$B/drive_c" ${langs[@]+"${langs[@]}"})" || r=1
+        n="" left=""; read -r n left <<<"$out"
         python3 -I "$ROOT/tools/adix.py" reg "$DIST/$pfile" "$B/drive_c/$tag.reg" || r=1
         if [ -f "$B/drive_c/$tag.reg" ]; then
           w regedit /s "C:\\$tag.reg" || r=1
           mv "$B/drive_c/$tag.reg" "$RUN_DIR/"
         fi
-        say "$tag" "$r" "ADIX $pfile: ${n:-?} files$([ -f "$RUN_DIR/$tag.reg" ] && echo ' + registry') ($((SECONDS - t0)) s)" ;;
+        say "$tag" "$r" "ADIX $pfile: ${n:-?} files$([ "${left:-0}" = 0 ] || echo ", $left in other languages left out")$([ -f "$RUN_DIR/$tag.reg" ] && echo ' + registry') ($((SECONDS - t0)) s)" ;;
       MSI)
         read -r -a extra <<< "$pparams"
         msi "$tag" "$(win "$DIST/$pfile")" ADSK_SETUP_EXE=1 ${extra[@]+"${extra[@]}"}; r=$?
@@ -109,6 +113,7 @@ step_pkgs() { # product packages from manifest/app.RVT.xml except RVT (step rvt)
   done < <(tr '\t' '\037' < "$RUN_DIR/pkgs.tsv")
   detail "$(wc -l < "$RUN_DIR/pkgs.tsv" | tr -d ' ') packages"
   steel_reapply || rc=1   # run-steps.sh … pkgs alone has no step steel after it
+  [ $rc != 0 ] || extras_reapply || rc=1   # not after a failed package: a half-written manifest must not replace the kept one
   return $rc
 }
 

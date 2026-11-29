@@ -717,7 +717,7 @@ reset; run "" link-installer 2024 "$T"; expect "link-installer refuses a folder 
 
 # ---- set: Retina and Mac keys (2027) ----
 reset; bottle rvt2027-a 2027 2027; run "" set 2027
-expect "set without settings: the usage and where to see the current ones" 1 "Usage: ./revit set 2027 retina=on|compact|off keys=mac|windows theme=mac|light|dark steel=on|off gdrive=auto|off|again|<email> gdrive_names=ru. ./revit doctor 2027 shows"
+expect "set without settings: the usage and where to see the current ones" 1 "Usage: ./revit set 2027 retina=on|compact|off keys=mac|windows theme=mac|light|dark steel=on|off extras=on|off gdrive=auto|off|again|<email> gdrive_names=ru. ./revit doctor 2027 shows"
 check "set without settings: nothing runs" not_called "run-steps.sh"
 reset; bottle rvt2027-a 2027 2027; run "" set 2027 retina=off
 expect "set retina=off" 0 "Revit 2027 (rvt2027-a): retina=off. Applies the next time Revit starts."
@@ -736,7 +736,7 @@ reset; bottle rvt2027-b 2027 2027; run "" set 2027 retina=on rvt2027-b
 check "set: the bottle after the settings" called "run-steps.sh 2027 rvt2027-b retina |"
 reset; bottle rvt2027-b 2027 2027; run "" set 2027 rvt2027-b rvt2027-c retina=on
 expect "set: two bottles" 1 "Too many arguments. Example: ./revit set 2027 [bottle] retina=off"
-reset; bottle rvt2027-a 2027 2027; run "" set 2027 colour=red; expect "set: an unknown setting" 1 "Unknown setting: colour. Settings: retina, keys, theme, steel, gdrive, gdrive_names"
+reset; bottle rvt2027-a 2027 2027; run "" set 2027 colour=red; expect "set: an unknown setting" 1 "Unknown setting: colour. Settings: retina, keys, theme, steel, extras, gdrive, gdrive_names"
 reset; bottle rvt2027-a 2027 2027; run "" set 2027 retina=big; expect "set: an unknown value" 1 "retina is on, compact or off"
 reset; bottle rvt2027-a 2027 2027; run "" set 2027 keys=pc; expect "set: an unknown keys value" 1 "keys is mac or windows"
 reset; bottle rvt2027-a 2027 2027; run "" set 2027 retina=on retina=off; expect "set: a setting twice" 1 "retina is given twice."
@@ -758,6 +758,10 @@ reset; bottle rvt2020-a 2020 2020; run "" set 2020 steel=off; expect "set steel=
 check "set steel=off on 2020: the steel step" called "run-steps.sh 2020 rvt2020-a steel |"
 check "set steel=off on 2020: says what it costs there" grep -qF "Views with steel connections no longer close Revit" <<<"$OUT"
 reset; bottle rvt2025-a 2025 2025; run "" set 2025 steel=off; expect "set steel on 2025: refused" 1 "The steel setting is for Revit 2020 and 2027 only."
+reset; bottle rvt2027-a 2027 2027; run "" set 2027 extras=on; expect "set extras=on" 0 "Revit 2027 (rvt2027-a): extras=on"
+check "set extras=on: the extras step, one steps run" called "run-steps.sh 2027 rvt2027-a extras |"
+reset; bottle rvt2027-a 2027 2027; run "" set 2027 extras=some; expect "set: an unknown extras value" 1 "extras is on or off"
+reset; bottle rvt2026-a 2026 2026; run "" set 2026 extras=off; expect "set extras on 2026: refused" 1 "The extras setting is for Revit 2027 only."
 reset; bottle rvt2027-a 2027 2027; run "" set 2027 theme=blue; expect "set: an unknown theme" 1 "theme is mac (follow the Mac), light or dark"
 reset; bottle rvt2026-a 2026 2026; run "" set 2026 theme=mac; expect "set theme: 2027 only" 1 "The theme setting is for Revit 2027 only."
 check "set theme 2026: nothing runs" not_called "run-steps.sh"

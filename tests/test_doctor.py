@@ -1080,6 +1080,34 @@ class Settings(Sandbox):
         self.assertEqual(dr.steel_checks({"year": 2027, "sfx": ""}, {"steel": "none"}), [])
         self.assertEqual(dr.steel_checks({"year": 2020, "sfx": ""}, {}), [])
 
+    def test_extras_from_the_files_and_the_note(self):
+        ex = ["EnergyAnalysis/EnergyAnalysis.addin", "FormaOpenIn/Autodesk.FormaOpenIn.addin"]
+        f = {"year": 2027, "sfx": " rvt2027-b"}
+        with tempfile.TemporaryDirectory() as t:
+            a = os.path.join(t, "drive_c/Program Files/Autodesk/Revit 2027/AddIns")
+            s = os.path.join(t, "revit-macos/extras-off")
+            for d in (a, s):
+                os.makedirs(os.path.join(d, "EnergyAnalysis"))
+            open(os.path.join(a, *ex[0].split("/")), "w").close()
+            e = dr.collect_extras(t, 2027, ex)
+            self.assertEqual(e, {"mode": None, "total": 2, "here": 1, "away": 0})
+            self.assertEqual(dr.extras_checks(f, {"extras": e}), [])   # never set: nothing to say
+            os.rename(os.path.join(a, *ex[0].split("/")), os.path.join(s, *ex[0].split("/")))
+            with open(os.path.join(t, "revit-macos/extras"), "w") as fh:
+                fh.write("off\n")
+            c = dr.extras_checks(f, {"extras": dr.collect_extras(t, 2027, ex)})[0]
+            self.assertEqual((c.id, c.status, c.fix), ("settings.extras", "info", "./revit set 2027 rvt2027-b extras=on brings them back"))
+            open(os.path.join(a, *ex[0].split("/")), "w").close()   # a package brought one back
+            c = dr.extras_checks(f, {"extras": dr.collect_extras(t, 2027, ex)})[0]
+            self.assertEqual((c.status, c.fix), ("warn", "./revit set 2027 rvt2027-b extras=off"))
+            with open(os.path.join(t, "revit-macos/extras"), "w") as fh:
+                fh.write("on\n")
+            open(os.path.join(s, *ex[0].split("/")), "w").close()   # one that could not come back
+            self.assertEqual(dr.extras_checks(f, {"extras": dr.collect_extras(t, 2027, ex)})[0].status, "warn")
+            os.remove(os.path.join(s, *ex[0].split("/")))
+            c = dr.extras_checks(f, {"extras": dr.collect_extras(t, 2027, ex)})[0]
+            self.assertEqual((c.status, c.fix), ("info", "./revit set 2027 rvt2027-b extras=off loads fewer add-ins at start"))
+
     def test_steel_state_comes_from_the_files(self):
         with tempfile.TemporaryDirectory() as t:
             a = os.path.join(t, "drive_c/Program Files/Autodesk/Revit 2027/AddIns/SteelConnections")

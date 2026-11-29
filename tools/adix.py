@@ -3,12 +3,16 @@
 """Autodesk ADIX packages (Revit 2026+): essentially MSIX -- a zip with VFS/<folder>/..., Registry.dat (regf hive), AppxManifest.xml.
 ODIS deploys them "flat": files into known folders, registry into the regular registry. We do the same for a Wine bottle.
 
-  adix.py files <package.adix> <drive_c>      extract VFS into the bottle's drive_c (prints the file count)
+  adix.py files <package.adix> <drive_c> [<folder> <lang>...]
+                                              extract VFS into the bottle's drive_c (prints the file count); with a
+                                              folder (under drive_c, "/") and languages, the language folders right in
+                                              it (xx-XX) other than those are left out (prints the count and the
+                                              number left out)
   adix.py reg   <package.adix> <out.reg>      Registry.dat -> .reg (UTF-16, for `wine regedit /s`); no hive, no file
   adix.py dump  <package.adix>                print the Registry.dat tree
 Run with python3 -I (the distribution is untrusted data).
 """
-import os, struct, sys, zipfile
+import os, re, struct, sys, zipfile
 from urllib.parse import unquote
 
 # Known MSIX VFS folders -> bottle paths (drive_c). The 2026 distribution uses only six of them.
@@ -27,8 +31,15 @@ VFS = {
 TOKENS = {f"[{{{k}}}]": "C:\\" + v.replace("/", "\\") for k, v in VFS.items()}
 
 
-def files(adix, drive_c):
-    n = 0
+LANG = re.compile(r"[a-z]{2}-[a-z]{2}", re.I)
+
+
+def files(adix, drive_c, folder=None, *langs):
+    if folder is not None and not langs:
+        sys.exit("a folder for languages needs the languages to keep")
+    top = [p for p in (folder or "").split("/") if p]
+    keep = {lang.lower() for lang in langs}
+    n = left = 0
     with zipfile.ZipFile(adix) as z:
         for info in z.infolist():
             name = unquote(info.filename)
@@ -40,12 +51,17 @@ def files(adix, drive_c):
             dst = os.path.join(drive_c, VFS[root], *rest.split("/"))
             if ".." in rest.split("/") or "\\" in rest:
                 sys.exit(f"suspicious path: {name}")
+            parts = VFS[root].split("/") + rest.split("/")
+            if top and len(parts) > len(top) + 1 and [p.lower() for p in parts[:len(top)]] == [p.lower() for p in top] \
+                    and LANG.fullmatch(parts[len(top)]) and parts[len(top)].lower() not in keep:
+                left += 1
+                continue
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             with z.open(info) as src, open(dst, "wb") as out:
                 while chunk := src.read(1 << 20):
                     out.write(chunk)
             n += 1
-    print(n)
+    print(f"{n} {left}" if top else n)
 
 
 class Hive:

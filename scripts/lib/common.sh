@@ -85,7 +85,8 @@ profile_json() { # the profile load_profile loaded, as one JSON object (tools/do
   done
   out+=",\"STEPS\":$(json_list ${STEPS[@]+"${STEPS[@]}"}),\"PKGS\":$(json_list ${pk[@]+"${pk[@]}"})"
   out+=",\"REVITINI\":$(json_list ${REVITINI[@]+"${REVITINI[@]}"}),\"RICHEDIT\":$(json_list ${RICHEDIT[@]+"${RICHEDIT[@]}"})"
-  out+=",\"RVTFIX_ENV\":$(json_list ${RVTFIX_ENV[@]+"${RVTFIX_ENV[@]}"}),\"ADDIN_STEPS\":$(json_list ${ADDIN_STEPS[@]+"${ADDIN_STEPS[@]}"})}"
+  out+=",\"RVTFIX_ENV\":$(json_list ${RVTFIX_ENV[@]+"${RVTFIX_ENV[@]}"}),\"ADDIN_STEPS\":$(json_list ${ADDIN_STEPS[@]+"${ADDIN_STEPS[@]}"})"
+  out+=",\"EXTRAS\":$(json_list ${EXTRAS[@]+"${EXTRAS[@]}"})}"
   printf '%s\n' "$out"
 }
 emit() { # $1 = event, then key and JSON value pairs (strings through json_str, numbers as they are)
@@ -345,6 +346,12 @@ steel_state() { # $1 = bottle path, $2 = year → on | off | mixed (both files, 
   elif [ "$ns" = 0 ]; then echo on
   elif [ "$na" = 0 ]; then echo off
   else echo mixed; fi
+}
+
+# ---- built-in add-ins of no use here (./revit set extras=, step extras): EXTRAS in the profile ----
+extras_stash() { echo "$1/revit-macos/extras-off"; }   # $1 = bottle path; outside drive_c: Revit does not look there
+extras_mode() { # $1 = bottle path → on | off: what the bottle was set to last; off when never set
+  [ "$(cat "$1/revit-macos/extras" 2>/dev/null)" = on ] && echo on || echo off
 }
 
 # ---- the temporary copies of ./revit test (scripts/smoke.sh) and what runs in a bottle ----

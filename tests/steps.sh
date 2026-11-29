@@ -104,7 +104,7 @@ reset; in_repo 'load_profile 2020; profile_json; load_profile 2027; profile_json
 check "profile_json: one JSON object per profile, with its lists" eval '/usr/bin/perl -MJSON::PP -ne '"'"'my $j = decode_json($_);
   exit 1 unless ref $j->{STEPS} eq "ARRAY" && ref $j->{PKGS} eq "ARRAY" && ref $j->{RICHEDIT} eq "ARRAY"; print "$j->{YEAR} ",
   scalar @{$j->{STEPS}}, " $j->{STEPS}[0] ", scalar @{$j->{PKGS}}, " $j->{DOTNET} [$j->{ENSCAPE}] $j->{RVTFIX_ENV}[0]\n"'"'"' <<<"$OUT" |
-  tr "\n" "|" | grep -qxF "2020 25 netfx 0 netfx47 [3] RVTFIX_CEF_ARGS=|2027 27 vc 32 net10 [4] |"'
+  tr "\n" "|" | grep -qxF "2020 25 netfx 0 netfx47 [3] RVTFIX_CEF_ARGS=|2027 28 vc 32 net10 [4] |"'
 reset; mkdir -p "$T/real"; ln -s "$T/real" "$T/link"; ln -s "$T/nowhere" "$T/dangling"
 in_repo 'for p in "$HOME/not/there/yet" "'"$T"'/link/sub" "'"$T"'/dangling"; do free_gb "$p"; volume_id "$p"; done'
 check "free_gb and volume_id: a number for a path that is not there, a link, a link to nothing" \
@@ -655,6 +655,59 @@ steel_pkgs() { # one ADIX package that brings nothing; the step ends with the bo
 steel_world "DB UI" "DB UI"; steel_pkgs; check "pkgs alone on an off bottle: off again" steel_is "" "DB UI"
 steel_world "" "DB"; steel_pkgs; check "pkgs: a stash that cannot be applied fails the step" grep -qx pkgs "$RUN/failed.txt"
 
+# extras: the profile's built-in add-in manifests out of AddIns (off, the default) or back (on); state in revit-macos/extras
+EA="$BOTTLES/rvt2027-t/drive_c/Program Files/Autodesk/Revit 2027/AddIns"; ES="$BOTTLES/rvt2027-t/revit-macos/extras-off"
+EM="$BOTTLES/rvt2027-t/revit-macos/extras"; E1="EnergyAnalysis/EnergyAnalysis.addin"; E2="FormaOpenIn/Autodesk.FormaOpenIn.addin"
+extras_world() { # Revit.exe and two of the 2027 profile's manifests, plus one add-in that is not in the list
+  reset; mkbottle rvt2027-t 2027 2027; mkdir -p "$EA/EnergyAnalysis" "$EA/FormaOpenIn" "$EA/IFCExporterUI"
+  touch "$EA/../Revit.exe"
+  echo e > "$EA/$E1"; echo f > "$EA/$E2"; echo i > "$EA/IFCExporterUI/IFC.addin"
+}
+extras_run() { STEP_ENV=("$@"); run_steps 2027 rvt2027-t extras; }
+extras_world; extras_run; expect "extras on a new bottle" 0 "built-in extras off: 2 of 17 manifests away"
+check "extras: off moves the listed manifests, keeps the rest" eval '[ ! -e "$EA/$E1" ] && [ "$(cat "$ES/$E1")" = e ] &&
+  [ "$(cat "$ES/$E2")" = f ] && [ -f "$EA/IFCExporterUI/IFC.addin" ] && [ "$(cat "$EM")" = off ]'
+extras_run REVIT_EXTRAS=on; expect "extras=on" 0 "built-in extras on: 0 of 17"
+check "extras=on: back in place, the stash gone" eval '[ "$(cat "$EA/$E1")" = e ] && [ -f "$EA/$E2" ] && [ ! -d "$ES" ] && [ "$(cat "$EM")" = on ]'
+extras_run; expect "extras with no value on an on bottle" 0 "built-in extras on"; check "extras: on stays on" test -f "$EA/$E1"
+extras_world; extras_run; echo new > "$EA/$E1"; extras_run; check "extras: a manifest packages brought back goes too" eval '[ ! -e "$EA/$E1" ] && [ "$(cat "$ES/$E1")" = new ]'
+extras_world; extras_run; echo new > "$EA/$E1"; extras_run REVIT_EXTRAS=on; check "extras=on: the one in place wins" eval '[ "$(cat "$EA/$E1")" = new ] && [ ! -e "$ES/$E1" ]'
+extras_world; extras_run; rm -rf "$EA/FormaOpenIn"; extras_run REVIT_EXTRAS=on; expect "extras=on with an add-in folder gone fails" 1 "extras"
+check "extras=on with a folder gone: the log says why" grep -q "1 manifests stay away: their add-in folders are gone" "$RUN/extras.log"
+check "extras=on: a manifest without its add-in stays away" eval '[ -f "$ES/$E2" ] && [ -f "$EA/$E1" ]'
+extras_world; extras_run REVIT_EXTRAS=big; expect "extras: an unknown value fails" 1 "extras"; check "extras: nothing moved" test -f "$EA/$E1"
+reset; mkbottle rvt2027-t 2027 2027; extras_run; expect "extras without Revit.exe fails" 1 "extras"
+reset; mkbottle rvt2026-t 2026 2026; run_steps 2026 rvt2026-t extras; expect "extras: no list for 2026" 0 ""
+check "extras 2026: a skip" grep -qE '^   extras +exit=skip ' "$RUN/summary.txt"
+ok_pkgs() { # one ADIX package without registry that brings nothing: step pkgs succeeds
+  local D="$R/installers/extracted/revit2027"; mkdist 2027; mkdir -p "$D/x64/OK"
+  printf '<Packages><Package name="OK" path="x64/OK/pkg.OK.xml"/></Packages>' > "$D/manifest/app.RVT.xml"
+  echo '<Package><InstallFile type="ADIX" file="x64/OK/OK.adix"/></Package>' > "$D/x64/OK/pkg.OK.xml"
+  python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1], "w").close()' "$D/x64/OK/OK.adix"
+  STEP_ENV=(ODIS_PKGS=OK); run_steps 2027 rvt2027-t pkgs
+}
+extras_world; extras_run; echo back > "$EA/$E1"; ok_pkgs; expect "pkgs alone on an extras-off bottle" 0 ""
+check "pkgs alone on an extras-off bottle: off again" eval '[ ! -e "$EA/$E1" ] && [ "$(cat "$ES/$E1")" = back ]'
+extras_world; extras_run; echo half > "$EA/$E1"; steel_pkgs; check "pkgs that failed: the kept manifest stays" eval '[ "$(cat "$ES/$E1")" = e ] && [ -f "$EA/$E1" ]'
+extras_world; echo back > "$EA/$E1"; steel_pkgs; check "pkgs on a bottle never set: extras left to the step" test -f "$EA/$E1"
+
+# pkgs on 2027 (UI_LANGS): the other interface languages in Revit's folder are left out, REVIT_LANG kept
+lang_pkgs() { # one ADIX package with three language folders and a language folder of an add-in
+  reset; mkbottle rvt2027-t 2027 2027; local D="$R/installers/extracted/revit2027"; mkdist 2027; mkdir -p "$D/x64/L"
+  printf '<Packages><Package name="L" path="x64/L/pkg.L.xml"/></Packages>' > "$D/manifest/app.RVT.xml"
+  echo '<Package><InstallFile type="ADIX" file="x64/L/L.adix"/></Package>' > "$D/x64/L/pkg.L.xml"
+  python3 -I -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w"); r = "VFS/ProgramFilesX64/Autodesk/Revit 2027/"
+for n in ("de-DE/a.dll", "ru-RU/a.dll", "en-US/a.dll", "fr-FR/a.dll", "AddIns/X/de-DE/b.dll"): z.writestr(r + n, b"x")
+z.close()' "$D/x64/L/L.adix"
+  STEP_ENV=(ODIS_PKGS=L "$@"); run_steps 2027 rvt2027-t pkgs
+}
+LR="$BOTTLES/rvt2027-t/drive_c/Program Files/Autodesk/Revit 2027"
+lang_pkgs; expect "pkgs 2027: other languages left out" 0 ""
+check "pkgs 2027: the summary counts them" grep -q "3 files, 2 in other languages left out" "$RUN/summary.txt"
+check "pkgs 2027: en-US, ru-RU and the add-in's folders there, de-DE and fr-FR not" eval '[ -f "$LR/en-US/a.dll" ] &&
+  [ -f "$LR/ru-RU/a.dll" ] && [ -f "$LR/AddIns/X/de-DE/b.dll" ] && [ ! -e "$LR/de-DE" ] && [ ! -e "$LR/fr-FR" ]'
+lang_pkgs REVIT_LANG=fr-FR; check "pkgs 2027: REVIT_LANG is kept too" eval '[ -f "$LR/fr-FR/a.dll" ] && [ ! -e "$LR/de-DE" ]'
+
 # theme: themeset.exe and the mode file in the bottle, Revit.ini, the Windows theme; outside an install the Revit app
 # again (make-apps.sh here records its call and fails while $T/apps-fail exists)
 TDIR="$BOTTLES/rvt2027-t/drive_c/Program Files/revit-macos"
@@ -829,12 +882,19 @@ pyrevit_bottle() { # $1 = year, $2 = installer under installers/addins/: bottle 
 }
 reset; pyrevit_bottle 2020 pyrevit48/pyRevit_4.8.12.22247_signed.exe; run_steps 2020 rvt2020-t pyrevit
 expect "pyrevit 2020 installs" 0 "pyrevit"; check "pyrevit 2020: attached to Revit 2020" called "[attach] [master] [277] [2020]"
-check "pyrevit 2020: the admin config is copied to the user's" cmp -s "$PYA" "$PYU"
+check "pyrevit 2020: the admin config is copied to the user's" eval '[ "$(head -1 "$PYU")" = admin ]'
+pyrevit_off() { # $1 = the user config: telemetry and update checks written as false
+  local kv; for kv in telemetry.active telemetry.active_app telemetry.include_hooks core.checkupdates core.autoupdate; do
+    [ "$(python3 -I "$R/tools/pyrevit_ini.py" get "$1" "${kv%%.*}" "${kv#*.}")" = false ] || return 1; done; }
+check "pyrevit 2020: telemetry and update checks off" pyrevit_off "$PYU"
 reset; pyrevit_bottle 2020 pyrevit48/pyRevit_4.8.12.22247_signed.exe; mkdir -p "$(dirname "$PYU")"; echo mine > "$PYU"
 run_steps 2020 rvt2020-t pyrevit; expect "pyrevit 2020 with a user config installs" 0 "pyrevit"
-check "pyrevit 2020: an existing user config is kept" grep -qx mine "$PYU"
+check "pyrevit 2020: an existing user config is kept" eval '[ "$(head -1 "$PYU")" = mine ] && pyrevit_off "$PYU"' 
 reset; pyrevit_bottle 2024 pyrevit7/pyRevit_7.0.0.26278_signed.exe; run_steps 2024 rvt2024-t pyrevit
-expect "pyrevit 2024 installs" 0 "pyrevit"; check "pyrevit 7: no user config made" test ! -e "$PYU"
+expect "pyrevit 2024 installs" 0 "pyrevit"; check "pyrevit 7: the admin config is copied too" eval '[ "$(head -1 "$PYU")" = admin ]'
+check "pyrevit 7: telemetry and update checks off" pyrevit_off "$PYU"
+reset; pyrevit_bottle 2027 pyrevit7/pyRevit_7.1.0.26319_signed.exe; sed -i '' '/pyRevit-setup.exe/d' "$RULES"; run_steps 2027 rvt2027-t pyrevit
+expect "pyrevit 2027 without any config installs" 0 "pyrevit"; check "pyrevit 2027: a user config with the keys only" pyrevit_off "$PYU"
 
 # ---- add-in catalog ----
 reset; in_repo '. "$ROOT/scripts/lib/addins.sh"; echo "${ADDIN_IDS[*]}"'; expect "the catalog lists its add-ins" 0 "enscape pdfprinter pyrevit python-mcp revitlookup"
