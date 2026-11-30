@@ -794,6 +794,20 @@ check "revitini 2027: anti-aliasing off, the theme left to the step theme" eval 
 reset; mkbottle rvt2024-t 2024 2024; run_steps 2024 rvt2024-t pdfprinter
 expect "pdfprinter" 0 "pdfprinter"
 check "pdfprinter: the port path is quoted for /bin/sh (the sandbox path has a space)" called "|'$R/scripts/ps2pdf-port.sh'"
+# ps2pdf-port.sh: the file name from %%Title (bottle ACP from WINEPREFIX/system.reg; a .ps or .pdf, with or without gs)
+ps_name() { # $1 = ACP, $2 = %%Title bytes → the name before the timestamp
+  local d="$T/pdf-$1"; rm -rf "$d" "$T/pfx"; mkdir -p "$T/pfx"
+  printf '[System\\\\CurrentControlSet\\\\Control\\\\Nls\\\\Codepage] 1\n"ACP"="%s"\n' "$1" > "$T/pfx/system.reg"
+  printf '%%!PS\n%%%%Title: %s\n' "$2" | REVIT_PDF_DIR="$d" WINEPREFIX="$T/pfx" LC_ALL=C /bin/bash "$R/scripts/ps2pdf-port.sh"
+  ls "$d" | grep -v '^\.' | head -1 | sed -E 's/-?[0-9]{8}-[0-9]{6}-[0-9]+\.(pdf|ps)$//'
+}
+RU="$(printf '\316\341\371\340\377 \350\355\364')"; RU8="$(printf '%s' "$RU" | iconv -f CP1251 -t UTF-8)" # two Cyrillic words
+check "ps2pdf: Cyrillic title in cp1251" eval '[ "$(ps_name 1251 "ub4.rvt - Sheet: 01 - $RU")" = "ub4.rvt - Sheet_ 01 - $RU8" ]'
+check "ps2pdf: octal-escaped title" eval '[ "$(ps_name 1251 "(A - \316\341\371\340\377 \350\355\364)")" = "A - $RU8" ]'
+check "ps2pdf: ASCII title as before" eval '[ "$(ps_name 1252 "P.rvt - Sheet: A1 - Plan/Level 1")" = "P.rvt - Sheet_ A1 - Plan_Level 1" ]'
+check "ps2pdf: letters lost to ? in Wine" eval '[ "$(ps_name 1252 "S - ????? ???")" = "S - _ _" ]'
+check "ps2pdf: 80 characters, whole UTF-8 letters" eval '[ "$(ps_name 1251 "$(printf "\306%.0s" {1..100})" | LC_ALL=en_US.UTF-8 wc -m | tr -d " ")" = 81 ] &&
+  ps_name 1251 "$(printf "\306%.0s" {1..100})" | iconv -f UTF-8 -t UTF-8 >/dev/null'
 # gdrive: G: from Google Drive (tools/gdrive.py has the unit tests); here the step in run-steps.sh, on a fake account
 GD="$H/Library/CloudStorage/GoogleDrive-someone@example.com"; GB="$BOTTLES/rvt2027-t"
 gd_world() { reset; mkbottle rvt2027-t 2027 2027; mkdir -p "$GD/My Drive" "$GD/Shared drives" "$GD/Other computers"; }

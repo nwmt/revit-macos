@@ -7,8 +7,22 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 TS="$(date +%Y%m%d-%H%M%S)-$$"
 TMP="$OUT/.job-$TS.ps"
 cat > "$TMP"
-# Document name from the %%Title DSC comment, if Wine wrote one.
-TITLE="$(LC_ALL=C grep -a -m1 '^%%Title:' "$TMP" | sed -E 's/^%%Title:[[:space:]]*\(?//; s/\)?[[:space:]]*$//; s/[^A-Za-z0-9._ -]+/_/g' | cut -c1-80)"
+# Document name from the %%Title DSC comment, if Wine wrote one. wineps writes the title in the bottle's ANSI code page
+# (system.reg ACP; CrossOver sets WINEPREFIX) and, when a byte is not printable, as (...) with \ooo octal escapes.
+# Letters the code page lacks are already "?" there (Cyrillic under 1252), so they cannot be recovered here.
+title_raw() {
+  local LC_ALL=C t c out="" acp
+  t="$(LC_ALL=C grep -a -m1 '^%%Title:' "$TMP" | LC_ALL=C tr -d '\r')"; t="${t#%%Title:}"
+  t="${t#"${t%%[![:space:]]*}"}"; t="${t%"${t##*[![:space:]]}"}"
+  if [[ $t == \(*\) ]]; then t="${t:1:${#t}-2}"
+    while [[ $t =~ ^([^\\]*)\\([0-7][0-7][0-7])(.*)$ ]]; do
+      printf -v c "\\${BASH_REMATCH[2]}"; out+="${BASH_REMATCH[1]}$c"; t="${BASH_REMATCH[3]}"; done; t="$out$t"; fi
+  acp="$(LC_ALL=C awk '/Nls\\\\Codepage\]/{f=1} f&&/^"ACP"=/{gsub(/[^0-9]/,"");print;exit}' "${WINEPREFIX:-/nonexistent}/system.reg" 2>/dev/null)"
+  case "${acp:-1252}" in 65001) printf '%s' "$t" | iconv -c -f UTF-8 -t UTF-8 ;; *) printf '%s' "$t" | iconv -c -f "CP${acp:-1252}" -t UTF-8 ;; esac
+}
+# Keep letters and digits of any script; any other run (/, :, ?, control chars) becomes "_". 80 characters, not bytes.
+TITLE="$(title_raw 2>/dev/null | LC_ALL=en_US.UTF-8 sed -E 's/[^[:alnum:]._ -]+/_/g')"
+TITLE="$(LC_ALL=en_US.UTF-8; printf '%s' "${TITLE:0:80}")"
 NAME="${TITLE:+$TITLE-}$TS"
 # Landscape: wineps keeps the page portrait, rotates the drawing and writes %%PageOrientation: Landscape.
 # /PageByPage makes Ghostscript follow that comment and set /Rotate on the page (/None printed it sideways).
