@@ -132,6 +132,13 @@
  *    group in it; Windows keeps that group in a limited token for deny only and answers FALSE. Fix: replace the
  *    CheckTokenMembership exports of advapi32 and kernelbase; for the Administrators group and a limited token the
  *    answer is FALSE, everything else is Wine's answer. Only in Revit.exe. RVTFIX_TOKENADMIN set and empty disables.
+ * 17. PDF file names without their letters (Revit PDF printer, a Russian sheet name in a bottle with ANSI code page 1252):
+ *    wineps writes the document name into %%Title in the bottle's code page, so letters it lacks become "?" and
+ *    scripts/ps2pdf-port.sh, which names the PDF from %%Title, cannot get them back. Fix: replace winspool's
+ *    StartDocPrinterW export (gdi32 and the wineps print processor resolve it there at their first call); for a
+ *    document name the code page cannot hold, append a line to C:\rvt-pdf\titles.txt: the first 128 bytes of the name
+ *    in the code page (what wineps writes) in hex, a tab, the name in UTF-8. The script looks its %%Title up there.
+ *    Only if C:\rvt-pdf exists (step pdfprinter). Only in Revit.exe. RVTFIX_PDFTITLE set and empty disables.
  */
 #include <windows.h>
 #include <ole2.h>
@@ -1210,6 +1217,91 @@ static void fix_tokenadmin(void)
     trace("CheckTokenMembership: %d export(s) replaced; process token %s\n", n, token_limited(NULL) ? "limited" : "not limited");
 }
 
+/* --- 17. PDF file names: the Unicode document name for scripts/ps2pdf-port.sh --- */
+typedef DWORD (WINAPI *start_doc_printer_fn)(HANDLE, DWORD, BYTE *);
+static start_doc_printer_fn orig_sdp;
+#define PDF_DIR L"C:\\rvt-pdf"
+#define PDF_TITLES PDF_DIR L"\\titles.txt"
+#define PDF_TITLES_MAX (64 * 1024)   /* then the file starts over */
+
+static void pdf_title_note(const WCHAR *doc)
+{
+    static SRWLOCK lock = SRWLOCK_INIT;
+    static WCHAR last[256];
+    WCHAR name[256], back[256];
+    char acp[1024], line[2 * 0x80 + 1 + 1024 + 1];
+    BOOL lossy = FALSE;
+    int n, i, len = 0;
+    DWORD attr = GetFileAttributesW(PDF_DIR), done;
+    LARGE_INTEGER size;
+    HANDLE f;
+    if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY)) return;
+    lstrcpynW(name, doc, 256);
+    for (i = 0; name[i]; i++) if (name[i] < 0x20) name[i] = L' ';
+    /* the conversion escape_title makes; lossy also when a letter went to its best fit (a with macron -> a) */
+    n = WideCharToMultiByte(CP_ACP, 0, name, -1, acp, sizeof(acp), NULL, NULL);
+    if (n <= 1) return;
+    lossy = !MultiByteToWideChar(CP_ACP, 0, acp, -1, back, 256) || lstrcmpW(back, name);
+    if (!lossy) return;
+    AcquireSRWLockExclusive(&lock);
+    if (!lstrcmpW(name, last)) { ReleaseSRWLockExclusive(&lock); return; }   /* gdi32, then the print processor */
+    lstrcpyW(last, name);
+    for (i = 0; i < n - 1 && i < 0x80; i++) len += wsprintfA(line + len, "%02x", (BYTE)acp[i]);
+    line[len++] = '\t';
+    len += WideCharToMultiByte(CP_UTF8, 0, name, -1, line + len, sizeof(line) - len - 1, NULL, NULL) - 1;
+    line[len++] = '\n';
+    f = CreateFileW(PDF_TITLES, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
+                    FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f != INVALID_HANDLE_VALUE && GetFileSizeEx(f, &size) && size.QuadPart > PDF_TITLES_MAX) {
+        CloseHandle(f);
+        f = CreateFileW(PDF_TITLES, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    }
+    if (f != INVALID_HANDLE_VALUE) {
+        WriteFile(f, line, len, &done, NULL);
+        CloseHandle(f);
+        trace("PDF title: %d bytes in the code page, Unicode name noted\n", n - 1);
+    } else {
+        trace("PDF title: cannot open titles.txt (%lu)\n", GetLastError());
+    }
+    ReleaseSRWLockExclusive(&lock);
+}
+
+static DWORD WINAPI hook_sdp(HANDLE printer, DWORD level, BYTE *info)
+{
+    /* DOC_INFO_1W, _2W and _3W all begin with pDocName */
+    if (info && level >= 1 && level <= 3 && *(WCHAR **)info) pdf_title_note(*(WCHAR **)info);
+    return orig_sdp(printer, level, info);
+}
+
+static void fix_pdftitle(void)
+{
+    WCHAR path[MAX_PATH], *slash, env[8];
+    HMODULE ws, mods[512];
+    DWORD need = 0, i;
+    BYTE *thunk;
+    int n = 0;
+    if (!GetModuleFileNameW(NULL, path, MAX_PATH) || !(slash = wcsrchr(path, L'\\')) || lstrcmpiW(slash + 1, L"Revit.exe"))
+        return;
+    SetLastError(0);
+    if (!GetEnvironmentVariableW(L"RVTFIX_PDFTITLE", env, 8) && GetLastError() != ERROR_ENVVAR_NOT_FOUND) {
+        trace("PDF title: disabled (RVTFIX_PDFTITLE is empty)\n");
+        return;
+    }
+    if (!(ws = LoadLibraryW(L"winspool.drv")) || !(thunk = alloc_near((BYTE *)ws, 0x1000))) { trace("winspool: no thunk\n"); return; }
+    if (!patch_export(ws, "StartDocPrinterW", (void *)hook_sdp, (void **)&orig_sdp, thunk)) {
+        trace("winspool: StartDocPrinterW not found\n");
+        return;
+    }
+    FlushInstructionCache(GetCurrentProcess(), thunk, 16);
+    /* a gdi32 or wineps.drv that has printed already keeps the resolved address in its delay import slot */
+    if (K32EnumProcessModules(GetCurrentProcess(), mods, sizeof(mods), &need))
+        for (i = 0; i < need / sizeof(HMODULE) && i < 512; i++)
+            if (GetModuleFileNameW(mods[i], path, MAX_PATH) && (slash = wcsrchr(path, L'\\')) &&
+                (!lstrcmpiW(slash + 1, L"gdi32.dll") || !lstrcmpiW(slash + 1, L"wineps.drv")))
+                n += replace_pointer(mods[i], (void *)orig_sdp, (void *)hook_sdp);
+    trace("PDF title: StartDocPrinterW hooked (%d resolved slots replaced)\n", n);
+}
+
 static void fix_dragdrop(void)
 {
     HMODULE ole = LoadLibraryW(L"ole32.dll");
@@ -1240,6 +1332,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, void *reserved)
         fix_dragowner(inst);
         fix_dpipark();
         fix_tokenadmin();
+        fix_pdftitle();
         watch_dlls(); /* under the loader lock: no DLL loads between the checks above and this */
     }
     return TRUE;

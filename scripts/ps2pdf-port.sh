@@ -9,15 +9,23 @@ TMP="$OUT/.job-$TS.ps"
 cat > "$TMP"
 # Document name from the %%Title DSC comment, if Wine wrote one. wineps writes the title in the bottle's ANSI code page
 # (system.reg ACP; CrossOver sets WINEPREFIX) and, when a byte is not printable, as (...) with \ooo octal escapes.
-# Letters the code page lacks are already "?" there (Cyrillic under 1252), so they cannot be recovered here.
+# Letters the code page lacks are "?" there (Cyrillic under 1252); rvtfix (fix 17) notes such names in Unicode in
+# C:\rvt-pdf\titles.txt, one line per name: the code page bytes in hex, a tab, the name in UTF-8.
 title_raw() {
-  local LC_ALL=C t c out="" acp
-  t="$(LC_ALL=C grep -a -m1 '^%%Title:' "$TMP" | LC_ALL=C tr -d '\r')"; t="${t#%%Title:}"
-  t="${t#"${t%%[![:space:]]*}"}"; t="${t%"${t##*[![:space:]]}"}"
+  local -x LC_ALL=C; local raw t c out="" acp hex u
+  raw="$(grep -a -m1 '^%%Title:' "$TMP" | tr -d '\r')"; raw="${raw#%%Title:}"; raw="${raw# }"; t="$raw"
   if [[ $t == \(*\) ]]; then t="${t:1:${#t}-2}"
     while [[ $t =~ ^([^\\]*)\\([0-7][0-7][0-7])(.*)$ ]]; do
       printf -v c "\\${BASH_REMATCH[2]}"; out+="${BASH_REMATCH[1]}$c"; t="${BASH_REMATCH[3]}"; done; t="$out$t"; fi
-  acp="$(LC_ALL=C awk '/Nls\\\\Codepage\]/{f=1} f&&/^"ACP"=/{gsub(/[^0-9]/,"");print;exit}' "${WINEPREFIX:-/nonexistent}/system.reg" 2>/dev/null)"
+  if [ -n "$t" ] && [ -f "${WINEPREFIX:-/nonexistent}/drive_c/rvt-pdf/titles.txt" ]; then
+    for c in "$t" "$raw"; do   # the last line noted for these bytes
+      hex="$(printf '%s' "$c" | od -An -v -tx1 | tr -d ' \n')"
+      u="$(awk -F'\t' -v h="$hex" '$1 == h { n = $2 } END { if (n != "") print n }' "$WINEPREFIX/drive_c/rvt-pdf/titles.txt")"
+      [ -n "$u" ] && { printf '%s' "$u" | iconv -c -f UTF-8 -t UTF-8; return; }
+    done
+  fi
+  t="${t#"${t%%[![:space:]]*}"}"; t="${t%"${t##*[![:space:]]}"}"
+  acp="$(awk '/Nls\\\\Codepage\]/{f=1} f&&/^"ACP"=/{gsub(/[^0-9]/,"");print;exit}' "${WINEPREFIX:-/nonexistent}/system.reg" 2>/dev/null)"
   case "${acp:-1252}" in 65001) printf '%s' "$t" | iconv -c -f UTF-8 -t UTF-8 ;; *) printf '%s' "$t" | iconv -c -f "CP${acp:-1252}" -t UTF-8 ;; esac
 }
 # Keep letters and digits of any script; any other run (/, :, ?, control chars) becomes "_". 80 characters, not bytes.
