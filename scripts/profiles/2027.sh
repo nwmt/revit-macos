@@ -11,8 +11,9 @@ LICENSING_OK="84"
 STEPS=(vc fonts dotnet licensing svcshim idmgr rvt pkgs asc revitini cfgcache register ncryptshim webview2 d3d9dxvk richedit
   tlbpin warpshim gdoff rvtfix wv2fix downloads dynamo retina mackeys theme steel extras gdrive network)
 # materials v5, ENU content split into Imperial/Metric, core is CORE+COREADD+COREEXT, sample projects in RCLRVTSMPL;
-# no RET, RSA RoReinf, Generative Design; Dynamo 4.2 (ADIX)
-PKGS="RCLC|RCLCRVT|RVTCPSTLCON|HIVE|DWGSHARED|REX Framework|REX Revit|RSA CommonData|RSA COM|CM5|CMILB5|PrismBaseImageLibrary5|PrismLowImageLibrary5|PrismMediumImageLibrary5|UNITSCHEMAS|UNITSCHEMASLOCALE|RCLEENUI|RCLEENUM|ATF|CORE|COREADD|COREEXT|CLOUD|SHARED|SHAREDRENDER|RVTONLY|RVTONLY_CLOUD|OpenUSD|Addins Manager|RCLRVTSMPL|DYNAMO_CORE|DYNAMO_DOCS"
+# no RET, RSA RoReinf, Generative Design; Dynamo 4.2 (ADIX). Geospatial Coordinate Systems: a dependency of DWGSHARED that
+# the manifest does not list; without it Revit can neither read nor assign a model's GIS coordinate system
+PKGS="RCLC|RCLCRVT|RVTCPSTLCON|HIVE|DWGSHARED|Geospatial Coordinate Systems|REX Framework|REX Revit|RSA CommonData|RSA COM|CM5|CMILB5|PrismBaseImageLibrary5|PrismLowImageLibrary5|PrismMediumImageLibrary5|UNITSCHEMAS|UNITSCHEMASLOCALE|RCLEENUI|RCLEENUM|ATF|CORE|COREADD|COREEXT|CLOUD|SHARED|SHAREDRENDER|RVTONLY|RVTONLY_CLOUD|OpenUSD|Addins Manager|RCLRVTSMPL|DYNAMO_CORE|DYNAMO_DOCS"
 # built-in add-ins step extras moves out (folder/manifest under AddIns): energy and structural analysis, Worksharing
 # Monitor, FormIt, and the cloud ones (Forma, Assistant, carbon analysis, cloud rendering, Twinmotion)
 EXTRAS=(EnergyAnalysis/EnergyAnalysis.addin EnergyModelGuide/Autodesk.EnergyModelGuide.addin

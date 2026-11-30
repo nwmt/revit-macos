@@ -112,7 +112,8 @@ LOG_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,80}\.log$")
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 WHERE = {"system32": "in system32", "revit": "in Revit's folder", "licensing": "in the licensing folder",
          "wbem": "in system32\\wbem", "webview2": "in the WebView2 folder", "rvt-pdf": "in C:\\rvt-pdf",
-         "spool": "in the printer drivers folder", "enscape": "in Enscape's folder", "chaos": "in the Chaos folder"}
+         "spool": "in the printer drivers folder", "enscape": "in Enscape's folder", "chaos": "in the Chaos folder",
+         "programdata": "in ProgramData (GIS coordinate systems)"}
 
 
 def rd(year):
@@ -165,7 +166,9 @@ FIXES = {
     "materials": _fix("part of the install: the material library"),
     "samples": _fix("part of the install: sample projects"),
     "rvt": _fix("part of the install: Revit itself"),
-    "pkgs": _fix("parts of Revit are missing"),
+    "pkgs": _fix("parts of Revit are missing", lambda p, y: [
+        ("present", "programdata", "drive_c/ProgramData/Autodesk/Geospatial Coordinate Systems 15.02/Coordsys.CSD")]
+        if "Geospatial Coordinate Systems" in (p.get("PKGS") or []) else []),
     "asc": _fix("\"Autodesk Shared Components bundle is missing\" on start"),
     "revitini": _fix("RealDWG does not load (2024, 2025), or there are no templates (2027)"),
     "cfgcache": _fix("without internet Revit's Home hangs", why="the network check reads Revit.exe.config"),

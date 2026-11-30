@@ -190,6 +190,22 @@ class Odis(Tmp):
         self.assertNotEqual(run("odis", "get", self.d, "B").returncode, 0)
         self.assertNotEqual(run("odis", "frobnicate", self.d).returncode, 0)
 
+    def test_get_finds_a_dependency(self):  # 2027: Geospatial Coordinate Systems only under RealDWG Shared's <Dependencies>
+        for d in ("manifest", "x64/A", "x64/G"):
+            os.makedirs(self.path(d))
+        open(self.path("manifest/app.RVT.xml"), "w").write(
+            '<Packages><Package name="A" installAs="core" path="x64/A/pkg.A.xml"/></Packages>')
+        open(self.path("x64/A/pkg.A.xml"), "w").write(
+            '<Package><InstallFile type="ADIX" file="x64/A/A.adix"/><Dependencies>'
+            '<Package installAs="core" name="G S" external="true" path="x64/G/pkg.G.xml"/>'
+            '<Package installAs="core" name="Gone" external="true" path="x64/N/pkg.N.xml"/></Dependencies></Package>')
+        open(self.path("x64/G/pkg.G.xml"), "w").write('<Package><InstallFile type="ADIX" file="x64/G/G.adix"/></Package>')
+        r = run("odis", "get", self.d, "G S", "A")
+        self.assertEqual([l.split("\t")[:4] for l in r.stdout.strip().split("\n")],
+                         [["G S", "core", "ADIX", "x64/G/G.adix"], ["A", "core", "ADIX", "x64/A/A.adix"]])
+        self.assertNotEqual(run("odis", "get", self.d, "Gone").returncode, 0)   # its pkg.*.xml is not there
+        self.assertEqual(run("odis", "list", self.d).stdout.count("\n"), 1)       # list: the manifest's own only
+
     def test_several_manifests_read_rvt(self):  # 2021: an app.*.xml per package, app.RVT.xml lists them all
         os.makedirs(self.path("manifest"))
         os.makedirs(self.path("x64/A"))
