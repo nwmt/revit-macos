@@ -8,29 +8,30 @@ TS="$(date +%Y%m%d-%H%M%S)-$$"
 TMP="$OUT/.job-$TS.ps"
 cat > "$TMP"
 # Document name from the %%Title DSC comment, if Wine wrote one. wineps writes the title in the bottle's ANSI code page
-# (system.reg ACP; CrossOver sets WINEPREFIX) and, when a byte is not printable, as (...) with \ooo octal escapes.
-# Letters the code page lacks are "?" there (Cyrillic under 1252); rvtfix (fix 17) notes such names in Unicode in
-# C:\rvt-pdf\titles.txt, one line per name: the code page bytes in hex, a tab, the name in UTF-8.
+# (system.reg ACP; CrossOver sets WINEPREFIX), at most 128 bytes, and when a byte is not printable as (...) with \ooo
+# octal escapes. Letters the code page lacks are "?" there (Cyrillic under 1252), so rvtfix (fix 17) starts such a job
+# as "[rvtpdf <process>-<n>]" and writes "<label><tab><name in UTF-8>" to C:\rvt-pdf\titles.txt.
 title_raw() {
-  local -x LC_ALL=C; local raw t c out="" acp hex u
-  raw="$(grep -a -m1 '^%%Title:' "$TMP" | tr -d '\r')"; raw="${raw#%%Title:}"; raw="${raw# }"; t="$raw"
+  local -x LC_ALL=C; local t c out="" acp
+  t="$(grep -a -m1 '^%%Title:' "$TMP" | tr -d '\r')"; t="${t#%%Title:}"; t="${t# }"
+  if [[ $t =~ ^\[rvtpdf\ [0-9]+-[0-9]+\]$ ]]; then   # rvtfix's label: its line, or no name at all
+    [ -f "${WINEPREFIX:-/nonexistent}/drive_c/rvt-pdf/titles.txt" ] &&
+      awk -F'\t' -v k="$t" '"x" $1 == "x" k { n = $2 } END { printf "%s", n }' \
+        "$WINEPREFIX/drive_c/rvt-pdf/titles.txt" | iconv -c -f UTF-8 -t UTF-8
+    return
+  fi
   if [[ $t == \(*\) ]]; then t="${t:1:${#t}-2}"
     while [[ $t =~ ^([^\\]*)\\([0-7][0-7][0-7])(.*)$ ]]; do
       printf -v c "\\${BASH_REMATCH[2]}"; out+="${BASH_REMATCH[1]}$c"; t="${BASH_REMATCH[3]}"; done; t="$out$t"; fi
-  if [ -n "$t" ] && [ -f "${WINEPREFIX:-/nonexistent}/drive_c/rvt-pdf/titles.txt" ]; then
-    for c in "$t" "$raw"; do   # the last line noted for these bytes
-      hex="$(printf '%s' "$c" | od -An -v -tx1 | tr -d ' \n')"
-      u="$(awk -F'\t' -v h="$hex" '$1 == h { n = $2 } END { if (n != "") print n }' "$WINEPREFIX/drive_c/rvt-pdf/titles.txt")"
-      [ -n "$u" ] && { printf '%s' "$u" | iconv -c -f UTF-8 -t UTF-8; return; }
-    done
-  fi
   t="${t#"${t%%[![:space:]]*}"}"; t="${t%"${t##*[![:space:]]}"}"
   acp="$(awk '/Nls\\\\Codepage\]/{f=1} f&&/^"ACP"=/{gsub(/[^0-9]/,"");print;exit}' "${WINEPREFIX:-/nonexistent}/system.reg" 2>/dev/null)"
   case "${acp:-1252}" in 65001) printf '%s' "$t" | iconv -c -f UTF-8 -t UTF-8 ;; *) printf '%s' "$t" | iconv -c -f "CP${acp:-1252}" -t UTF-8 ;; esac
 }
-# Keep letters and digits of any script; any other run (/, :, ?, control chars) becomes "_". 80 characters, not bytes.
-TITLE="$(title_raw 2>/dev/null | LC_ALL=en_US.UTF-8 sed -E 's/[^[:alnum:]._ -]+/_/g')"
-TITLE="$(LC_ALL=en_US.UTF-8; printf '%s' "${TITLE:0:80}")"
+# Non-ASCII text stays as it is; a run of ASCII outside letters, digits and ". _ -" (/, :, ?, control characters) becomes
+# "_". At most 80 characters and 200 bytes (APFS allows 255 bytes, the time stamp and .pdf take 29), whole characters.
+TITLE="$(title_raw 2>/dev/null | LC_ALL=C tr '\001-\037\177' '/' | LC_ALL=C sed -E "s/[^A-Za-z0-9._ $(printf '\200-\377')-]+/_/g")"
+TITLE="$(LC_ALL=en_US.UTF-8; t="${TITLE:0:80}"; while [ "$(printf '%s' "$t" | wc -c)" -gt 200 ]; do t="${t%?}"; done
+  printf '%s' "$t")"
 NAME="${TITLE:+$TITLE-}$TS"
 # Landscape: wineps keeps the page portrait, rotates the drawing and writes %%PageOrientation: Landscape.
 # /PageByPage makes Ghostscript follow that comment and set /Rotate on the page (/None printed it sideways).

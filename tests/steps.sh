@@ -807,9 +807,14 @@ check "ps2pdf: Cyrillic title in cp1251" eval '[ "$(ps_name 1251 "ub4.rvt - Shee
 check "ps2pdf: octal-escaped title" eval '[ "$(ps_name 1251 "(A - \316\341\371\340\377 \350\355\364)")" = "A - $RU8" ]'
 check "ps2pdf: ASCII title as before" eval '[ "$(ps_name 1252 "P.rvt - Sheet: A1 - Plan/Level 1")" = "P.rvt - Sheet_ A1 - Plan_Level 1" ]'
 check "ps2pdf: letters lost to ? in Wine" eval '[ "$(ps_name 1252 "S - ????? ???")" = "S - _ _" ]'
-TT="$(printf 'S - ????? ???' | od -An -v -tx1 | tr -d ' \n')"   # rvtfix's line for that title, and one for another
-check "ps2pdf: the Unicode name rvtfix noted" eval '[ "$(ps_name 1252 "S - ????? ???" "$(printf "%s\t%s\n%s\t%s" 3f "x" "$TT" "S - $RU8")")" = "S - $RU8" ]'
-check "ps2pdf: no line for this title" eval '[ "$(ps_name 1252 "S - ????? ???" "$(printf "3f\tx")")" = "S - _ _" ]'
+LB="$(printf '%s\t%s\n%s\t%s' '[rvtpdf 12-3]' "S - $RU8" '[rvtpdf 12-30]' 'other')"   # rvtfix's lines for two jobs
+check "ps2pdf: the name rvtfix noted for this job" eval '[ "$(ps_name 1252 "[rvtpdf 12-3]" "$LB")" = "S - $RU8" ]'
+check "ps2pdf: a label with no line gives no name" eval '[ -z "$(ps_name 1252 "[rvtpdf 9-9]" "$LB")" ]'
+check "ps2pdf: a newline in an escaped title" eval '[ "$(ps_name 1252 "(A\012B)")" = "A_B" ]'
+DV="$(printf '\340\244\266\340\245\200\340\244\237')"   # a Devanagari word with a vowel sign
+check "ps2pdf: combining signs stay" eval '[ "$(ps_name 65001 "$DV 1")" = "$DV 1" ]'
+check "ps2pdf: at most 200 bytes" eval '[ "$(ps_name 65001 "$(printf "\346\274\242%.0s" {1..90})" | LC_ALL=C wc -c | tr -d " ")" -le 201 ] &&
+  ps_name 65001 "$(printf "\346\274\242%.0s" {1..90})" | iconv -f UTF-8 -t UTF-8 >/dev/null'
 check "ps2pdf: 80 characters, whole UTF-8 letters" eval '[ "$(ps_name 1251 "$(printf "\306%.0s" {1..100})" | LC_ALL=en_US.UTF-8 wc -m | tr -d " ")" = 81 ] &&
   ps_name 1251 "$(printf "\306%.0s" {1..100})" | iconv -f UTF-8 -t UTF-8 >/dev/null'
 # gdrive: G: from Google Drive (tools/gdrive.py has the unit tests); here the step in run-steps.sh, on a fake account
