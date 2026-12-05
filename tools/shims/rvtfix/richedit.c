@@ -568,6 +568,100 @@ static HRESULT WINAPI h_new(ITextDocument *d)   /* an empty story */
     return SUCCEEDED(hr) ? S_OK : hr;
 }
 
+/* ---- simplified answers, only for our own documents ---- */
+
+/* ITextPara: Wine's stubs answer E_NOTIMPL; for our documents, S_OK with a neutral value (tomListNone, 0) */
+static struct rx_group G_para = {"ITextPara"};
+static BOOL para_ours(ITextPara *p) { return rx_owned(rx_ts_of_para(p)); }
+enum { P_GetListType, P_GetListLevelIndex, P_GetAlignment, P_GetHyphenation, P_GetKeepTogether, P_GetKeepWithNext,
+       P_GetLineSpacingRule, P_GetListAlignment, P_GetListStart, P_GetNoLineNumber, P_GetPageBreakBefore,
+       P_GetWidowControl, P_GetTabCount, P_GetFirstLineIndent, P_GetLeftIndent, P_GetLineSpacing, P_GetListTab,
+       P_GetRightIndent, P_GetSpaceBefore, P_GetSpaceAfter, P_SetAlignment, P_SetHyphenation, P_SetKeepTogether,
+       P_SetKeepWithNext, P_SetListAlignment, P_SetListLevelIndex, P_SetListStart, P_SetListType, P_SetNoLineNumber,
+       P_SetPageBreakBefore, P_SetWidowControl, P_SetListTab, P_SetRightIndent, P_SetSpaceBefore, P_SetSpaceAfter,
+       P_SetIndents, P_SetLineSpacing, P_ClearAllTabs, P_AddTab, P_DeleteTab, P_COUNT };
+#define PGET(n, T) static HRESULT WINAPI hp_##n(ITextPara *p, T *v) { \
+        HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *, T *))G_para.orig[P_##n])(p, v); \
+        if (G_para.on && hr == E_NOTIMPL && v && para_ours(p)) { *v = 0; return S_OK; } return hr; }
+#define PSET(n, T) static HRESULT WINAPI hp_##n(ITextPara *p, T v) { \
+        HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *, T))G_para.orig[P_##n])(p, v); \
+        return G_para.on && hr == E_NOTIMPL && para_ours(p) ? S_OK : hr; }
+PGET(GetListType, LONG) PGET(GetListLevelIndex, LONG) PGET(GetAlignment, LONG) PGET(GetHyphenation, LONG)
+PGET(GetKeepTogether, LONG) PGET(GetKeepWithNext, LONG) PGET(GetLineSpacingRule, LONG) PGET(GetListAlignment, LONG)
+PGET(GetListStart, LONG) PGET(GetNoLineNumber, LONG) PGET(GetPageBreakBefore, LONG) PGET(GetWidowControl, LONG)
+PGET(GetTabCount, LONG) PGET(GetFirstLineIndent, float) PGET(GetLeftIndent, float) PGET(GetLineSpacing, float)
+PGET(GetListTab, float) PGET(GetRightIndent, float) PGET(GetSpaceBefore, float) PGET(GetSpaceAfter, float)
+PSET(SetAlignment, LONG) PSET(SetHyphenation, LONG) PSET(SetKeepTogether, LONG) PSET(SetKeepWithNext, LONG)
+PSET(SetListAlignment, LONG) PSET(SetListLevelIndex, LONG) PSET(SetListStart, LONG) PSET(SetListType, LONG)
+PSET(SetNoLineNumber, LONG) PSET(SetPageBreakBefore, LONG) PSET(SetWidowControl, LONG) PSET(SetListTab, float)
+PSET(SetRightIndent, float) PSET(SetSpaceBefore, float) PSET(SetSpaceAfter, float) PSET(DeleteTab, float)
+static HRESULT WINAPI hp_SetIndents(ITextPara *p, float a, float b, float c)
+{
+    HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *, float, float, float))G_para.orig[P_SetIndents])(p, a, b, c);
+    return G_para.on && hr == E_NOTIMPL && para_ours(p) ? S_OK : hr;
+}
+static HRESULT WINAPI hp_SetLineSpacing(ITextPara *p, LONG rule, float v)
+{
+    HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *, LONG, float))G_para.orig[P_SetLineSpacing])(p, rule, v);
+    return G_para.on && hr == E_NOTIMPL && para_ours(p) ? S_OK : hr;
+}
+static HRESULT WINAPI hp_ClearAllTabs(ITextPara *p)
+{
+    HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *))G_para.orig[P_ClearAllTabs])(p);
+    return G_para.on && hr == E_NOTIMPL && para_ours(p) ? S_OK : hr;
+}
+static HRESULT WINAPI hp_AddTab(ITextPara *p, float pos, LONG align, LONG leader)
+{
+    HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *, float, LONG, LONG))G_para.orig[P_AddTab])(p, pos, align, leader);
+    return G_para.on && hr == E_NOTIMPL && para_ours(p) ? S_OK : hr;
+}
+
+static void add_para(void)
+{
+    ITextParaVtbl *pv = vt_para;
+    void *slots[P_COUNT] = {0}, *hooks[P_COUNT] = {0};
+    int i;
+#define P(n) slots[P_##n] = &pv->n; hooks[P_##n] = (void *)hp_##n;
+    P(GetListType) P(GetListLevelIndex) P(GetAlignment) P(GetHyphenation) P(GetKeepTogether) P(GetKeepWithNext)
+    P(GetLineSpacingRule) P(GetListAlignment) P(GetListStart) P(GetNoLineNumber) P(GetPageBreakBefore) P(GetWidowControl)
+    P(GetTabCount) P(GetFirstLineIndent) P(GetLeftIndent) P(GetLineSpacing) P(GetListTab) P(GetRightIndent)
+    P(GetSpaceBefore) P(GetSpaceAfter) P(SetAlignment) P(SetHyphenation) P(SetKeepTogether) P(SetKeepWithNext)
+    P(SetListAlignment) P(SetListLevelIndex) P(SetListStart) P(SetListType) P(SetNoLineNumber) P(SetPageBreakBefore)
+    P(SetWidowControl) P(SetListTab) P(SetRightIndent) P(SetSpaceBefore) P(SetSpaceAfter) P(SetIndents)
+    P(SetLineSpacing) P(ClearAllTabs) P(AddTab) P(DeleteTab)
+#undef P
+    for (i = 0; i < P_COUNT; i++) rx_add(&G_para, slots[i], hooks[i]);   /* index i is P_* */
+    rx_group_install(&G_para);
+}
+
+/* ITextDocument Get/SetDefaultTabStop: kept per document of ours, 36 pt until set; nothing else reads it */
+typedef HRESULT (WINAPI *gettab_fn)(ITextDocument *, float *);
+typedef HRESULT (WINAPI *settab_fn)(ITextDocument *, float);
+static struct rx_group G_tab = {"DefaultTabStop"};
+static HRESULT WINAPI h_gettab(ITextDocument *d, float *v)
+{
+    HRESULT hr = ORIG(G_tab, 0, gettab_fn)(d, v);
+    struct rx_own_doc *o;
+    void *ts;
+    if (!G_tab.on || hr != E_NOTIMPL || !v || !(ts = rx_ts_of_doc(d))) return hr;
+    AcquireSRWLockShared(&own_lock);
+    if ((o = own_find(ts))) { *v = o->tab; hr = S_OK; }
+    ReleaseSRWLockShared(&own_lock);
+    return hr;
+}
+static HRESULT WINAPI h_settab(ITextDocument *d, float v)
+{
+    HRESULT hr = ORIG(G_tab, 1, settab_fn)(d, v);
+    struct rx_own_doc *o;
+    void *ts;
+    if (!G_tab.on || hr != E_NOTIMPL || !(ts = rx_ts_of_doc(d))) return hr;
+    if (v < 0) return E_INVALIDARG;
+    AcquireSRWLockExclusive(&own_lock);
+    if ((o = own_find(ts))) { o->tab = v; o->tab_set = TRUE; hr = S_OK; }
+    ReleaseSRWLockExclusive(&own_lock);
+    return hr;
+}
+
 static void rx_one(struct rx_group *g, void *slot, void *hook) { rx_add(g, slot, hook); rx_group_install(g); }
 
 static void rx_install_groups(void)
@@ -585,6 +679,10 @@ static void rx_install_groups(void)
     rx_one(&G_getpoint, &rv->GetPoint, (void *)h_getpoint);
     rx_one(&G_sel_getpoint, &sv->GetPoint, (void *)h_sel_getpoint);
     rx_one(&G_new, &dv->New, (void *)h_new);
+    add_para();
+    rx_add(&G_tab, &dv->GetDefaultTabStop, (void *)h_gettab);
+    rx_add(&G_tab, &dv->SetDefaultTabStop, (void *)h_settab);
+    rx_group_install(&G_tab);
     if (rx_test) {
         G_test.name = "test";
         rx_add(&G_test, &rv->GetStoryLength, (void *)t_story_length);
