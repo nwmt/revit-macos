@@ -1871,9 +1871,14 @@ reset; run "" rollback 2024; expect "rollback without a point" 1 "There is no re
 reset; pt_bottle rvt2024-a 2024; pt_make rvt2024-a 2024 20260101-000000; touch "$T/make-apps-fails"; run "" rollback 2024 --yes
 expect "rollback: apps that cannot be made → 1" 1 "The bottle is back, but its apps could not be made: run ./revit rebuild 2024 or make-apps again"
 reset; pt_bottle rvt2024-a 2024; mkdir -p "$BOTTLES/rvt2024-a/revit-macos"; : > "$BOTTLES/rvt2024-a/revit-macos/not-ready"
-pt_make rvt2024-a 2024 20260101-000000; rm "$BOTTLES/rvt2024-a/revit-macos/not-ready"; run "" rollback 2024 --yes
-expect "rollback to a point of an unfinished install → 1" 1 "The restored bottle is an unfinished install: run ./revit rebuild 2024"
-check "rollback to an unfinished install: no apps made" not_called "make-apps"
+pt_make rvt2024-a 2024 20260101-000000; rm "$BOTTLES/rvt2024-a/revit-macos/not-ready"; echo current > "$BOTTLES/rvt2024-a/mark"
+run "" rollback 2024 --yes
+expect "rollback to a point of an unfinished install is refused" 1 "Restore point 20260101-000000 is of an install that did not finish. Nothing changed."
+check "rollback to an unfinished install: the bottle is as it was, no apps made" \
+  eval '[ "$(cat "$BOTTLES/rvt2024-a/mark")" = current ] && [ ! -e "$BOTTLES/rvt2024-a/revit-macos/not-ready" ] && ! called make-apps'
+reset; pt_bottle rvt2024-a 2024; mkdir -p "$BOTTLES/rvt2024-a/revit-macos"; : > "$BOTTLES/rvt2024-a/revit-macos/not-ready"
+run "" rebuild 2024 --yes
+check "rebuild of an unfinished install keeps no restore point of it" eval '[ -z "$(pt_ids rvt2024-a)" ] && grep -qF "No restore point: the bottle is an unfinished install." <<<"$OUT"' 
 reset; pt_bottle rvt2024-a 2024; pt_make rvt2024-a 2024 20260101-000000; pt_make rvt2024-a 2024 20260201-000000
 echo newer > "$PR/rvt2024-a/20260201-000000/bottle/mark"; echo older > "$PR/rvt2024-a/20260101-000000/bottle/mark"
 echo current > "$BOTTLES/rvt2024-a/mark"; touch "$BOTTLES/rvt2024-a/.extra"; ino="$(stat -f %i "$BOTTLES/rvt2024-a")"

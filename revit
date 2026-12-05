@@ -865,7 +865,9 @@ case "$CMD" in
     bottle_guard must_exist "$YEAR" "$NAME"   # again: the bottle may have changed, or Revit started, while the user read
     if [ "$CMD" = update ]; then update_check; [ -z "$UP_BLOCK" ] || die "$UP_BLOCK"; fi
     points_clean "$NAME" || die "Could not delete what an earlier run left in $(tilde "$(points_dir "$NAME")"). Delete it in Finder."
-    if [ "$NO_POINT" = 0 ] && [ -f "$(revit_dir_unix "$B" "$YEAR")/Revit.exe" ]; then   # as things are now: what was promised holds or nothing happens
+    if [ "$NO_POINT" = 0 ] && [ -e "$B/revit-macos/not-ready" ]; then   # a point of it could only bring the failure back
+      echo "No restore point: the bottle is an unfinished install."
+    elif [ "$NO_POINT" = 0 ] && [ -f "$(revit_dir_unix "$B" "$YEAR")/Revit.exe" ]; then   # as things are now: what was promised holds or nothing happens
       if ! point_why_not "$B" "$YEAR"; then
         [ "$POINT_NO_SPACE" = 0 ] || result_set reason no_space
         die "No restore point: $POINT_WHY. Nothing was deleted. To go on without one: ./revit $CMD $YEAR$SFX${UPDATE_FROM:+ --from <folder>} --no-point"
@@ -889,6 +891,7 @@ case "$CMD" in
     id="${POINT_TO:-$(head -n 1 <<<"$ids")}"
     grep -qx "$id" <<<"$ids" || die "No restore point $id. Restore points: $(tr '\n' ' ' <<<"$ids")"
     PD="$(points_dir "$NAME")/$id"
+    [ ! -e "$PD/bottle/revit-macos/not-ready" ] || die "Restore point $id is of an install that did not finish. Nothing changed."
     [ "$(volume_id "$PD")" = "$(volume_id "$BOTTLES")" ] || die "Restore point $id is on another volume than the bottles. Nothing changed."
     if [ "$DRY$JSON" = 11 ]; then
       by="$(point_get "$PD" bytes)"; [[ "$by" =~ ^[0-9]+$ ]] || by=0; be=false; [ ! -d "$B" ] || be=true

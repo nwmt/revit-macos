@@ -66,7 +66,7 @@ EOF
 #!/bin/bash
 echo "run-steps \$* RUN_DIR=\$RUN_DIR" >> "$T/calls"
 mkdir -p "$BOTTLES/\$2/drive_c/Program Files/Autodesk/Revit \$1"; touch "$BOTTLES/\$2/drive_c/Program Files/Autodesk/Revit \$1/Revit.exe"
-echo tlbpin >> "\$RUN_DIR/failed.txt"; exit 1
+echo tlbpin >> "\$RUN_DIR/failed.txt"; touch "\$RUN_DIR/steps-ended"; exit 1
 EOF
     chmod +x "$R"/scripts/*.sh
   }
@@ -129,6 +129,30 @@ EOF
   if [ "$RC" = 1 ] && grep -qF "Step failed: scripts/run-steps.sh" <<<"$OUT" && [ "$(grep make-apps "$T/calls")" = "make-apps 2024 rvt2024-t --remove" ]; then
     ok "a runner that stopped without a failed step stops install.sh"
   else fail "a runner that stopped without a failed step stops install.sh" "rc=$RC
+$OUT"; fi
+  # a runner that recorded a failed fix and then was stopped (a signal to it alone) before its last step: no steps-ended,
+  # so install.sh stops too, though Revit.exe is there and failed.txt names only a fix
+  prep; cat > "$R/scripts/run-steps.sh" <<EOF
+#!/bin/bash
+mkdir -p "$BOTTLES/\$2/drive_c/Program Files/Autodesk/Revit \$1"; touch "$BOTTLES/\$2/drive_c/Program Files/Autodesk/Revit \$1/Revit.exe"
+echo fonts >> "\$RUN_DIR/failed.txt"; echo "Stopped." >&2; exit 1
+EOF
+  chmod +x "$R/scripts/run-steps.sh"; inst 2027 rvt2027-t
+  if [ "$RC" = 1 ] && grep -qF "Step failed: scripts/run-steps.sh" <<<"$OUT" && [ "$(grep make-apps "$T/calls")" = "make-apps 2027 rvt2027-t --remove" ] \
+    && [ -e "$BOTTLES/rvt2027-t/revit-macos/not-ready" ]; then ok "a runner stopped after a failed fix stops install.sh"
+  else fail "a runner stopped after a failed fix stops install.sh" "rc=$RC
+$(cat "$T/calls")
+$OUT"; fi
+  # a mark that cannot be written: install.sh stops before the steps
+  prep; cat > "$R/scripts/new-bottle.sh" <<EOF
+#!/bin/bash
+echo "new-bottle \$*" >> "$T/calls"; mkdir -p "$BOTTLES/\$2/drive_c"; printf '[Bottle]\n"Description" = "Revit %s"\n' "\$1" > "$BOTTLES/\$2/cxbottle.conf"
+mkdir -p "$BOTTLES/\$2/revit-macos/not-ready"
+EOF
+  chmod +x "$R/scripts/new-bottle.sh"; inst 2027 rvt2027-t
+  if [ "$RC" = 1 ] && ! grep -q "^run-steps" "$T/calls" && grep -qF "Cannot mark" <<<"$OUT"; then ok "a mark that cannot be written stops install.sh"
+  else fail "a mark that cannot be written stops install.sh" "rc=$RC
+$(cat "$T/calls")
 $OUT"; fi
   # TERM (or Ctrl-C) during an action: install.sh passes TERM on, waits for the action to stop, then stops itself
   prep; cat > "$R/scripts/run-steps.sh" <<EOF

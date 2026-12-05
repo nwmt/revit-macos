@@ -269,6 +269,7 @@ reset; mkbottle rvt2024-t 2024 2024; teststeps; run_steps 2024 rvt2024-t t_fail 
 expect "a failed step: the others still run, exit 1" 1 "t_fail"
 check "failed: the next step ran" grep -qx t_ok "$T/order"
 check "failed.txt lists it" grep -qx t_fail "$RUN/failed.txt"
+check "a run that went through every step says so (steps-ended)" test -f "$RUN/steps-ended"
 check "the failure points at the log" grep -q 't_fail.log' "$RUN/summary.txt"
 reset; mkbottle rvt2024-t 2024 2024; teststeps; run_steps 2024 rvt2024-t t_wine
 check "Wine in a step does not get the lock's fd" not_called "FD9"
@@ -286,6 +287,7 @@ rs=$!; sleep 1; kill -TERM "$rs"; wait "$rs"; RC=$?; OUT="$(cat "$T/out")"
 expect "TERM stops the run with code 1" 1 "Stopped."
 check "TERM: the running Wine program finished" test -f "$T/slow-done"
 check "TERM: the next step did not run" test "$(tr '\n' ' ' < "$T/order")" = "t_slow "
+check "TERM: no steps-ended" eval '! ls "$R"/logs/rvt2024-t/*/steps-ended >/dev/null 2>&1'
 in_repo 'lock_free && echo free'; expect "TERM: the lock is free afterwards" 0 "free"
 
 # ---- run record: <bottle>/revit-macos/runs.ndjson after a run of its own ----

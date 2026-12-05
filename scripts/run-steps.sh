@@ -58,7 +58,7 @@ echo ">> Revit $YEAR → bottle $NAME, logs: $(tilde "$RUN_DIR")"
 # the run record of a run of its own, from the first step on, also after a critical step or a stop (install.sh writes one)
 [ -n "${INSTALL_PARENT:-}" ] || { RUNLOG_KIND="${RUN_KIND:-steps}"; RUNLOG_REQUESTED="${LIST[*]}"; trap 'runlog_exit $?' EXIT; }
 
-failed=0
+failed=0; rm -f "$RUN_DIR/steps-ended"
 for s in "${LIST[@]}"; do
   stop_check
   rm -f "$RUN_DIR/.detail" "$RUN_DIR/.skip"; t0=$SECONDS
@@ -79,4 +79,5 @@ for s in "${LIST[@]}"; do
 done
 rm -f "$RUN_DIR/.detail" "$RUN_DIR/.skip"
 stop_check
+: > "$RUN_DIR/steps-ended"   # every step ran: install.sh goes on past failed fixes only then
 top_result "$([ $failed = 0 ] && echo ok || echo partial)"; exit $failed

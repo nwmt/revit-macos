@@ -186,13 +186,13 @@ bottle_ours() { # $1 = exit code of the bottle action, empty when it did not end
   [ "$BOTTLE_ACTION" = 1 ] && [ -z "$RUNLOG_KIND" ] || return 0
   if [ "${1:-}" = 0 ] || [ "$(bottle_identity)" != "$BOTTLE_BEFORE" ]; then
     RUNLOG_KIND=install
-    [ ! -d "$B" ] || { mkdir -p "$B/revit-macos" && touch "$B/revit-macos/not-ready"; }
+    [ ! -d "$B" ] || { mkdir -p "$B/revit-macos" && : > "$B/revit-macos/not-ready"; } 2>/dev/null || return 1
   fi
 }
 INSTALL_DONE=0
 install_exit() { # an install that made the bottle its own and did not end well: the mark stays, the launchers go (once)
   [ "$RUNLOG_KIND" = install ] && [ "$INSTALL_DONE" != 1 ] || return 0
-  [ ! -d "$B" ] || { mkdir -p "$B/revit-macos" && touch "$B/revit-macos/not-ready"; }
+  [ ! -d "$B" ] || { mkdir -p "$B/revit-macos" && : > "$B/revit-macos/not-ready"; } 2>/dev/null
   "$ROOT/scripts/make-apps.sh" "$YEAR" "$BOTTLE" --remove </dev/null 7>&- || echo "Could not remove the apps of $BOTTLE." >&2
 }
 RUNLOG_REQUESTED="${STEPS[*]}"; RUNLOG_EXTRACTED="$DST"; trap 'rc_=$?; bottle_ours; install_exit; runlog_exit $rc_; rm -f "$SL"' EXIT
@@ -209,14 +209,17 @@ for a in "${PLAN[@]}"; do
   # the action's output also goes to action-<name>.log (new-bottle.sh and run-steps.sh write their own logs as well)
   emit action id "$(json_str "$a")" state "$(json_str running)"
   run_child --log "$RUN_DIR/action-$a.log" "$ROOT/${A[0]}" "${A[@]:1}"; rc=$?
-  [ "$a" != bottle ] || bottle_ours "$rc"   # from here on the bottle is this run's, unless it is still the old one
+  if [ "$a" = bottle ] && ! bottle_ours "$rc"; then   # from here on the bottle is this run's, unless it is still the old one
+    echo "Cannot mark $(tilde "$B") as not ready." >&2; result_set failed_action bottle; result_set result failed; exit 1
+  fi
   emit action id "$(json_str "$a")" state "$(json_str "$([ $rc = 0 ] && echo done || echo failed)")" exit "$rc"
   printf '   %-10s exit=%-5s %s\n' "$a" "$rc" "${A[*]} ($((SECONDS - t)) s; action-$a.log)" >> "$RUN_DIR/summary.txt"
   stop_check
   # a failed fix after Revit.exe is in place: go on, the list comes at the end; anything else stops the install,
-  # also a runner that stopped or failed without naming a failed step in failed.txt, or one a critical step stopped
+  # also a runner that stopped or failed without naming a failed step in failed.txt, one a critical step stopped, or one
+  # that did not get through its list (steps-ended: a signal to it alone)
   if [ $rc != 0 ] && ! { [ "$a" = steps ] && [ -f "$(revit_dir_unix "$B" "$YEAR")/Revit.exe" ] && [ -s "$RUN_DIR/failed.txt" ] \
-      && [ ! -f "$RUN_DIR/stopped" ]; }; then
+      && [ ! -f "$RUN_DIR/stopped" ] && [ -f "$RUN_DIR/steps-ended" ]; }; then
     echo; echo "Step failed: ${A[*]}" >&2
     last="$(tail -1 "$RUN_DIR/failed.txt" 2>/dev/null)"; log="$RUN_DIR/action-$a.log"
     [ -n "$last" ] && [ -f "$RUN_DIR/$last.log" ] && log="$RUN_DIR/$last.log"   # a failed step: its own log
@@ -249,7 +252,8 @@ if [ ! -f "$(revit_dir_unix "$B" "$YEAR")/Revit.exe" ]; then
   result_set result failed
   exit 1
 fi
-INSTALL_DONE=1; rm -f "$B/revit-macos/not-ready"   # its apps are made: the bottle is ready, failed fixes or not
+rm -f "$B/revit-macos/not-ready" || { echo "Cannot mark $(tilde "$B") as ready." >&2; result_set result failed; exit 1; }
+INSTALL_DONE=1   # its apps are made: the bottle is ready, failed fixes or not
 problems=""
 [ ! -s "$RUN_DIR/failed.txt" ] || problems="$(sed 's/^/  /' "$RUN_DIR/failed.txt")"
 if [ -n "$problems" ]; then
