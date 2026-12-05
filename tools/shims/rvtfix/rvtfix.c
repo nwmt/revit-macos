@@ -160,9 +160,10 @@
  * 19. Cursor position cache (2027 and every year; was in tlbpin): revitmfc polls the mouse during long edits
  *    (GetWindowRect, GetCursorPos, GetAsyncKeyState, PtInRect), about 21 % of "modifying the group by adding a curtain
  *    wall". While the mouse is still, Wine asks the macOS driver on every GetCursorPos (~12 us; on Windows < 1 us).
- *    Fix: win32u!NtUserGetCursorPos gets a jump to our function (its 32-byte syscall stub is position-independent and is
- *    copied to a trampoline); a position is reused for 10 ms. When the mouse moves, Wine updates it from events anyway.
- *    A stub of another shape (for one, an older tlbpin hooked it first) is left alone. Only in Revit.exe.
+ *    Fix: user32's import slot of win32u!NtUserGetCursorPos points to our function (one pointer written atomically; no
+ *    code is patched); a position is reused for 10 ms, and only for a thread of the same DPI awareness context (Wine
+ *    gives the point in the caller's DPI). When the mouse moves, Wine updates it from events anyway. A slot that holds
+ *    something else (for one, an older tlbpin hooked it first) is left alone. Only in Revit.exe.
  *    RVTFIX_CURSOR set and empty disables.
  */
 #include <windows.h>
@@ -381,9 +382,10 @@ static void patch_compiler(BYTE *base)
     if (!dir.VirtualAddress) return;
     for (imp = (IMAGE_IMPORT_DESCRIPTOR *)(base + dir.VirtualAddress); imp->Name; imp++) {
         IMAGE_THUNK_DATA *names, *slots;
-        if (lstrcmpiA((const char *)(base + imp->Name), "d3dcompiler_47.dll")) continue;
+        /* without OriginalFirstThunk the names are gone: FirstThunk of a loaded image holds addresses */
+        if (lstrcmpiA((const char *)(base + imp->Name), "d3dcompiler_47.dll") || !imp->OriginalFirstThunk) continue;
         if (!own && !(own = own_compiler())) { trace("OGSDeviceDX11.dll: no d3dcompiler_47.dll from Revit's folder loaded, left as is\n"); return; }
-        names = (IMAGE_THUNK_DATA *)(base + (imp->OriginalFirstThunk ? imp->OriginalFirstThunk : imp->FirstThunk));
+        names = (IMAGE_THUNK_DATA *)(base + imp->OriginalFirstThunk);
         slots = (IMAGE_THUNK_DATA *)(base + imp->FirstThunk);
         for (; names->u1.AddressOfData; names++, slots++) {
             FARPROC want;
@@ -1373,39 +1375,61 @@ static void fix_dragdrop(void)
 
 /* ---- 19: cursor position cache ---- */
 #define CURSOR_TTL_MS 10
-static BYTE *cursor_tramp;                 /* copy of the original win32u!NtUserGetCursorPos stub */
-static volatile LONG64 cursor_xy;          /* x in the low half, y in the high half */
-static volatile ULONGLONG cursor_at;       /* GetTickCount64 of the last real query */
+typedef BOOL (WINAPI *cursor_fn)(POINT *);
+static cursor_fn orig_cursor;              /* win32u!NtUserGetCursorPos, from user32's import slot */
+/* Wine converts the point to the calling thread's DPI: a cached point is given only to a thread of the same context */
+static SRWLOCK cursor_lock = SRWLOCK_INIT;
+static POINT cursor_pt;
+static void *cursor_ctx;                   /* the DPI awareness context of the thread that asked */
+static ULONGLONG cursor_at;                /* GetTickCount64 of the last real query; 0: none */
 static LONG cursor_hits;
+static void *(WINAPI *p_thread_dpi)(void);
 
 static BOOL WINAPI hook_NtUserGetCursorPos(POINT *pt)
 {
     ULONGLONG now = GetTickCount64();
-    BOOL ret;
-    if (pt && now - cursor_at < CURSOR_TTL_MS) {
-        LONG64 v = cursor_xy;
-        pt->x = (LONG)v;
-        pt->y = (LONG)(v >> 32);
-        InterlockedIncrement(&cursor_hits);
-        return TRUE;
+    void *ctx = p_thread_dpi();
+    BOOL ret, hit = FALSE;
+    if (pt) {
+        AcquireSRWLockShared(&cursor_lock);
+        if (cursor_at && now - cursor_at < CURSOR_TTL_MS && cursor_ctx == ctx) { *pt = cursor_pt; hit = TRUE; }
+        ReleaseSRWLockShared(&cursor_lock);
+        if (hit) { InterlockedIncrement(&cursor_hits); return TRUE; }
     }
-    ret = ((BOOL (WINAPI *)(POINT *))cursor_tramp)(pt);
+    ret = orig_cursor(pt);
     if (ret && pt) {
-        cursor_xy = (LONG64)(ULONG)pt->x | ((LONG64)pt->y << 32);
-        cursor_at = now;
+        AcquireSRWLockExclusive(&cursor_lock);
+        if (now >= cursor_at) { cursor_pt = *pt; cursor_ctx = ctx; cursor_at = now; }   /* an older sample does not win */
+        ReleaseSRWLockExclusive(&cursor_lock);
     }
     return ret;
 }
 
-/* mov r10, rcx; mov eax, <n>; then Wine's fixed syscall tail (no RIP-relative addressing) */
-static const BYTE cursor_stub_tail[24] = {0xf6, 0x04, 0x25, 0x08, 0x03, 0xfe, 0x7f, 0x01, 0x75, 0x03, 0x0f, 0x05,
-                                          0xc3, 0xeb, 0x01, 0xc3, 0xff, 0x14, 0x25, 0x00, 0x10, 0xfe, 0x7f, 0xc3};
+static void **user32_import(HMODULE user32, const char *dll, const char *fn)   /* its import slot, or NULL */
+{
+    BYTE *base = (BYTE *)user32;
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    IMAGE_DATA_DIRECTORY dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    IMAGE_IMPORT_DESCRIPTOR *imp;
+    for (imp = (IMAGE_IMPORT_DESCRIPTOR *)(base + dir.VirtualAddress); dir.VirtualAddress && imp->Name; imp++) {
+        IMAGE_THUNK_DATA *names, *slots;
+        /* without OriginalFirstThunk the names are gone: FirstThunk of a loaded image holds addresses */
+        if (lstrcmpiA((char *)(base + imp->Name), dll) || !imp->OriginalFirstThunk) continue;
+        names = (IMAGE_THUNK_DATA *)(base + imp->OriginalFirstThunk);
+        slots = (IMAGE_THUNK_DATA *)(base + imp->FirstThunk);
+        for (; names->u1.AddressOfData; names++, slots++)
+            if (!IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal) &&
+                !lstrcmpA((char *)((IMAGE_IMPORT_BY_NAME *)(base + names->u1.AddressOfData))->Name, fn))
+                return (void **)&slots->u1.Function;
+    }
+    return NULL;
+}
 
 static void fix_cursor(void)
 {
     WCHAR path[MAX_PATH], *slash, env[8];
-    HMODULE w32u = GetModuleHandleW(L"win32u.dll");
-    BYTE *stub;
+    HMODULE w32u = GetModuleHandleW(L"win32u.dll"), user32 = GetModuleHandleW(L"user32.dll");
+    void **slot, *was, *real;
     DWORD old;
     if (!GetModuleFileNameW(NULL, path, MAX_PATH) || !(slash = wcsrchr(path, L'\\')) || lstrcmpiW(slash + 1, L"Revit.exe"))
         return;
@@ -1414,23 +1438,23 @@ static void fix_cursor(void)
         trace("cursor: disabled (RVTFIX_CURSOR is empty)\n");
         return;
     }
-    stub = w32u ? (BYTE *)GetProcAddress(w32u, "NtUserGetCursorPos") : NULL;
-    if (!stub || stub[0] != 0x4c || stub[1] != 0x8b || stub[2] != 0xd1 || stub[3] != 0xb8 ||
-        memcmp(stub + 8, cursor_stub_tail, sizeof(cursor_stub_tail))) {
-        trace("cursor: win32u!NtUserGetCursorPos is an unknown stub, not hooked\n");
+    if (!user32 || !(p_thread_dpi = (void *(WINAPI *)(void))GetProcAddress(user32, "GetThreadDpiAwarenessContext"))) {
+        trace("cursor: no GetThreadDpiAwarenessContext, not hooked\n");
         return;
     }
-    if (!(cursor_tramp = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE))) return;
-    CopyMemory(cursor_tramp, stub, 32);
-    VirtualProtect(cursor_tramp, 4096, PAGE_EXECUTE_READ, &old);
-    FlushInstructionCache(GetCurrentProcess(), cursor_tramp, 32);
-    if (!write_jump(stub, (void *)hook_NtUserGetCursorPos)) {
-        trace("cursor: win32u!NtUserGetCursorPos not writable, not hooked\n");
-        VirtualFree(cursor_tramp, 0, MEM_RELEASE);
-        cursor_tramp = NULL;
+    /* user32's import slot: one pointer, written atomically; a thread inside the original keeps running it */
+    real = w32u ? (void *)GetProcAddress(w32u, "NtUserGetCursorPos") : NULL;
+    slot = user32_import(user32, "win32u.dll", "NtUserGetCursorPos");
+    if (!real || !slot || *slot != real) {
+        trace("cursor: user32 does not take win32u!NtUserGetCursorPos from its import slot, not hooked\n");
         return;
     }
-    trace("cursor: hooked win32u!NtUserGetCursorPos %p (cache %u ms)\n", stub, CURSOR_TTL_MS);
+    orig_cursor = (cursor_fn)real;
+    if (!VirtualProtect(slot, sizeof(void *), PAGE_READWRITE, &old)) { trace("cursor: import slot not writable, not hooked\n"); return; }
+    was = InterlockedCompareExchangePointer(slot, (void *)hook_NtUserGetCursorPos, real);
+    VirtualProtect(slot, sizeof(void *), old, &old);
+    if (was != real) { trace("cursor: import slot changed under us, not hooked\n"); return; }
+    trace("cursor: hooked user32's import of win32u!NtUserGetCursorPos (cache %u ms)\n", CURSOR_TTL_MS);
 }
 
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, void *reserved)
