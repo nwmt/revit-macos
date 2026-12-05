@@ -86,6 +86,11 @@ start_service() { # $1 = service. SCM rereads its config only after a wineserver
   echo "$1: ${st:-no state} after 40 s"; return 1
 }
 
+wine_text_check() { # $1 = bottle, $2 = Revit folder: one line "<dll>: <where>" for each of WINE_TEXT_DLLS that is not
+  # Wine's own (scripts/lib/versions.sh); 1 if there is any
+  python3 -I -B "$ROOT/tools/bottleread.py" winetext "$1" "$2" "${WINE_TEXT_DLLS[@]}"
+}
+
 bottle_env() { python3 -I "$ROOT/tools/bottle_env.py" "$B/cxbottle.conf" "$@"; }   # KEY=VALUE | -KEY …
 
 sh_path() { # a path inside a command that Wine runs with /bin/sh -c (the PDF printer port). Quoted only when it has

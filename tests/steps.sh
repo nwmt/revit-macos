@@ -104,12 +104,20 @@ reset; in_repo 'load_profile 2020; profile_json; load_profile 2027; profile_json
 check "profile_json: one JSON object per profile, with its lists" eval '/usr/bin/perl -MJSON::PP -ne '"'"'my $j = decode_json($_);
   exit 1 unless ref $j->{STEPS} eq "ARRAY" && ref $j->{PKGS} eq "ARRAY" && ref $j->{RICHEDIT} eq "ARRAY"; print "$j->{YEAR} ",
   scalar @{$j->{STEPS}}, " $j->{STEPS}[0] ", scalar @{$j->{PKGS}}, " $j->{DOTNET} [$j->{ENSCAPE}] $j->{RVTFIX_ENV}[0]\n"'"'"' <<<"$OUT" |
-  tr "\n" "|" | grep -qxF "2020 25 netfx 0 netfx47 [3] RVTFIX_CEF_ARGS=|2027 30 vc 33 net10 [4] |"'
+  tr "\n" "|" | grep -qxF "2020 24 netfx 0 netfx47 [3] RVTFIX_CEF_ARGS=|2027 29 vc 33 net10 [4] |"'
 reset; mkdir -p "$T/real"; ln -s "$T/real" "$T/link"; ln -s "$T/nowhere" "$T/dangling"
 in_repo 'for p in "$HOME/not/there/yet" "'"$T"'/link/sub" "'"$T"'/dangling"; do free_gb "$p"; volume_id "$p"; done'
 check "free_gb and volume_id: a number for a path that is not there, a link, a link to nothing" \
   eval '[ "$(grep -cE "^[0-9]+$" <<<"$OUT")" = 6 ] && [ "$(sed -n 2p <<<"$OUT")" = "$(stat -f %d "$T")" ]'
-reset; in_repo 'load_profile 2020 && echo "${#STEPS[@]} ${STEPS[0]} ${STEPS[24]}"'; expect "the 2020 profile has its 25 steps" 0 "25 netfx gdrive"
+reset; in_repo 'load_profile 2020 && echo "${#STEPS[@]} ${STEPS[0]} ${STEPS[23]}"'; expect "the 2020 profile has its 24 steps" 0 "24 netfx gdrive"
+reset; in_repo 'for y in 2020 2027; do load_profile $y; in_list richedit "${STEPS[@]}" || in_list tlbpin "${STEPS[@]}" || echo "$y ${#RICHEDIT[@]} $CRITICAL_EXTRA"; done'
+expect "2020 and 2027: no richedit or tlbpin, ncryptshim rvtfix wineriched critical" 0 "2020 0 ncryptshim rvtfix wineriched
+2027 0 ncryptshim rvtfix wineriched"
+reset; in_repo 'for y in "${REVIT_SUPPORTED[@]}"; do load_profile $y; s=" ${STEPS[*]} "; r="${s%% rvtfix *}"; w="${s%% wineriched *}"
+  in_list wineriched "${STEPS[@]}" && [ $((${#r} < ${#w})) = 1 ] && echo "$y"; done; echo end'
+expect "wineriched comes after rvtfix, only in 2020 and 2027" 0 "2020
+2027
+end"
 reset; in_repo 'for y in "${REVIT_SUPPORTED[@]}"; do load_profile "$y"; in_list pdfprinter "${STEPS[@]}" && echo "$y"; done; echo checked'
 expect "no year installs the PDF printer by default" 0 "checked"; check "pdfprinter in no STEPS" test "$OUT" = checked
 
@@ -539,6 +547,55 @@ check "richedit: msftedit only in system32" test -f "$S32/msftedit.dll" -a ! -e 
 check "richedit: riched20 in both" test -f "$S32/riched20.dll" -a -f "$RV/riched20.dll"
 check "tlbpin: the shim is msls31.dll, Microsoft's is msls31_ms.dll" grep -q "fake tlbpin" "$RV/msls31.dll"
 check "tlbpin: msls31_ms.dll is Microsoft's" grep -q "ms msls31" "$S32/msls31_ms.dll"
+# wineriched: checks only. mkbottle's system32 has Wine's builtin riched20, usp10, msls31 and msftedit
+reset; mkbottle rvt2020-t 2020 2020; RV20="$BOTTLES/rvt2020-t/drive_c/Program Files/Autodesk/Revit 2020"; S20="$BOTTLES/rvt2020-t/drive_c/windows/system32"
+run_steps 2020 rvt2020-t wineriched; expect "wineriched: a bottle with Wine's own text DLLs" 0 "wineriched"
+echo "ms riched20" > "$RV20/riched20.dll"; run_steps 2020 rvt2020-t wineriched
+expect "wineriched: riched20 in the Revit folder fails" 1 "wineriched"
+check "wineriched: it names the file and says rebuild" eval 'grep -q "riched20: Revit folder" "$RUN/wineriched.log" && grep -qF "./revit rebuild 2020 rvt2020-t" "$RUN/wineriched.log"'
+check "wineriched: a failed check stops the run" test -f "$RUN/stopped"
+rm "$RV20/riched20.dll"; echo "ms usp10" > "$S20/usp10.dll"; run_steps 2020 rvt2020-t wineriched
+expect "wineriched: a DLL in system32 that is not Wine's fails" 1 "wineriched"
+builtin_dll "$S20/usp10.dll"; printf 'WINE REGISTRY Version 2\n[Software\\\\Wine\\\\DllOverrides] 1\n"*riched20"="native"\n' > "$BOTTLES/rvt2020-t/user.reg"
+run_steps 2020 rvt2020-t wineriched; expect "wineriched: an override *riched20 fails" 1 "wineriched"
+rm "$BOTTLES/rvt2020-t/user.reg"; ln -s nowhere "$RV20/x"; run_steps 2020 rvt2020-t wineriched; expect "wineriched: clean again" 0 ""
+check "wineriched: nothing changed in the bottle" eval '! grep -q "reg add\|\[reg\]" "$CALLS"'
+for y in 2020 2027; do for s in richedit tlbpin; do
+  reset; mkbottle rvt$y-t $y $y; run_steps $y rvt$y-t rvtfix $s
+  expect "run-steps $y $s: refused before any step" 2 "uses Wine's own RichEdit: step $s is not for it"
+  check "run-steps $y $s: no step ran" eval '[ -z "$RUN" ] || [ ! -e "$RUN/summary.txt" ]'
+done; done
+# a critical step of the profile (CRITICAL_EXTRA) that fails stops the run; a failed fix that is not critical does not
+no_shim() { # $1 = shim that scripts/build-shims.sh (the sandbox copy) cannot give
+  mv "$R/scripts/build-shims.sh" "$R/scripts/build-shims.real.sh"
+  printf '#!/bin/bash\n[ "$1" != %s ] || { echo "no %s"; exit 1; }\nexec "$(dirname "$0")/build-shims.real.sh" "$@"\n' "$1" "$1" > "$R/scripts/build-shims.sh"
+  chmod +x "$R/scripts/build-shims.sh"
+}
+reset; mkbottle rvt2027-t 2027 2027; no_shim rvtfix; run_steps 2027 rvt2027-t rvtfix wineriched
+expect "2027: a failed rvtfix stops the run" 1 "stopped"; check "2027: stopped, wineriched did not run" eval '[ -f "$RUN/stopped" ] && ! grep -q wineriched "$RUN/summary.txt"'
+reset; mkbottle rvt2024-t 2024 2024; run_steps 2024 rvt2024-t tlbpin d3d9dxvk
+expect "2024: a failed tlbpin (no msls31) is not critical" 1 "d3d9dxvk"; check "2024: no stopped" test ! -e "$RUN/stopped"
+# rvtfix and tlbpin from one release: either step brings the other one of the bottle up to date (by its files)
+pair_bottle() { # $1 = year: Revit folder with old rvtfix and an old tlbpin (forwarders to msls31_ms) in both places
+  reset; mkbottle rvt$1-t $1 $1; PRD="$BOTTLES/rvt$1-t/drive_c/Program Files/Autodesk/Revit $1"; PS32="$BOTTLES/rvt$1-t/drive_c/windows/system32"
+  echo "old rvtfix" > "$PRD/rvtfix.dll"; echo "old ncrypt" > "$PRD/ncrypt.dll"
+  python3 -I -B "$REPO/tests/test_bottleread.py" make-forwarder-pe "$PRD/msls31.dll"; cp "$PRD/msls31.dll" "$PS32/msls31.dll"
+  echo "ms msls31" > "$PRD/msls31_ms.dll"; echo "ms msls31" > "$PS32/msls31_ms.dll"
+  mkdir -p "$R/installers/redist/win7sp1/x64"; for d in riched20 usp10 msls31 msftedit; do echo "ms $d" > "$R/installers/redist/win7sp1/x64/$d.dll"; done
+}
+pair_bottle 2024; run_steps 2024 rvt2024-t tlbpin; expect "tlbpin over an old rvtfix" 0 "tlbpin"
+check "tlbpin: rvtfix.dll and ncrypt.dll are this release's" eval 'cmp -s "$PRD/rvtfix.dll" "$R/build/rvtfix/rvtfix.dll" && cmp -s "$PRD/ncrypt.dll" "$R/build/ncryptshim/ncrypt.dll"'
+pair_bottle 2024; run_steps 2024 rvt2024-t rvtfix; expect "rvtfix over an old tlbpin" 0 "rvtfix"
+check "rvtfix: tlbpin is this release's, in both places" eval 'cmp -s "$PRD/msls31.dll" "$R/build/tlbpin/msls31.dll" && cmp -s "$PS32/msls31.dll" "$R/build/tlbpin/msls31.dll"'
+check "rvtfix: Microsoft's msls31_ms.dll stays" grep -q "ms msls31" "$PRD/msls31_ms.dll"
+pair_bottle 2027; run_steps 2027 rvt2027-t rvtfix; expect "2027 with Microsoft's text: rvtfix over an old tlbpin" 0 "rvtfix"
+check "2027 with Microsoft's text: tlbpin is this release's" cmp -s "$PRD/msls31.dll" "$R/build/tlbpin/msls31.dll"
+pair_bottle 2024; rm "$PRD/msls31_ms.dll"; echo "ms msls31" > "$PRD/msls31.dll"; run_steps 2024 rvt2024-t rvtfix
+check "rvtfix: Microsoft's own msls31.dll (no msls31_ms.dll) is left alone" grep -q "ms msls31" "$PRD/msls31.dll"
+pair_bottle 2024; echo "ms msls31 raw" > "$PRD/msls31.dll"; run_steps 2024 rvt2024-t rvtfix
+check "rvtfix: an msls31.dll without forwarders is not tlbpin, left alone" grep -q "ms msls31 raw" "$PRD/msls31.dll"
+pair_bottle 2024; no_shim tlbpin; run_steps 2024 rvt2024-t rvtfix
+expect "rvtfix: no tlbpin to take → 1" 1 "rvtfix"; check "rvtfix: nothing written then" grep -q "old rvtfix" "$PRD/rvtfix.dll"
 reset; mkbottle rvt2024-t 2024 2024; run_steps 2024 rvt2024-t d3d9dxvk wv2fix
 expect "d3d9dxvk and wv2fix" 0 "wv2fix"
 check "d3d9dxvk: the copy has no builtin marker" grep -q "DXVK native  DLL" "$BOTTLES/rvt2024-t/drive_c/windows/system32/d3d9.dll"
@@ -852,8 +909,7 @@ run_steps 2026 rvt2026-t asc; expect "asc: an unreadable manifest fails the step
 
 # the whole 2020 profile, in its order, on the fake CrossOver: every step finds what the steps before it left
 reset; mkbottle rvt2020-t 2020 ""; mkdist2020; RV20="$BOTTLES/rvt2020-t/drive_c/Program Files/Autodesk/Revit 2020"
-mkdir -p "$R/installers/redist/win7sp1/x64" "$T/bin"; touch "$R/installers/redist/dotNetFx40_Full_x86_x64.exe"
-for d in riched20 usp10 msls31; do echo "ms $d" > "$R/installers/redist/win7sp1/x64/$d.dll"; done
+mkdir -p "$R/installers/redist" "$T/bin"; touch "$R/installers/redist/dotNetFx40_Full_x86_x64.exe"   # no Windows 7 SP1 files
 printf '#!/bin/bash\nexit 0\n' > "$T/bin/winetricks"; chmod +x "$T/bin/winetricks"
 lic_rule 1 2020; release_rule 0x70805; sc_running
 rule "rvt.cmd" 0 "mkdir -p '$RV20/Samples'; touch '$RV20/Revit.exe' '$RV20/Samples/rac_basic_sample_project.rvt' '$RV20/Samples/rac_basic_sample_family.rfa'"
@@ -861,9 +917,10 @@ rule "dotNetFx47.exe" 0 "mkdir -p '$BOTTLES/rvt2020-t/drive_c/windows/Microsoft.
 STEP_ENV=(PATH="$T/bin:$PATH" SETTINGS_SAVE_WAIT=1); run_steps 2020 rvt2020-t
 expect "the whole 2020 profile runs" 0 "samples"; miss=""
 check "a run without failed steps prints no file error" eval '! grep -q "No such file" <<<"$OUT"'
-for s in netfx vc fonts licensing svcshim adsso rcl rvt ret materials register ncryptshim ssoenv wbemshim richedit dynamo \
-  d3d9dxvk warpshim rvtfix tlbpin samples; do grep -qE "^   $s +exit=0 " "$RUN/summary.txt" || miss+=" $s"; done
+for s in netfx vc fonts licensing svcshim adsso rcl rvt ret materials register ncryptshim ssoenv wbemshim dynamo \
+  d3d9dxvk warpshim rvtfix wineriched samples; do grep -qE "^   $s +exit=0 " "$RUN/summary.txt" || miss+=" $s"; done
 check "2020: every step done (missing:$miss)" test -z "$miss"
+check "2020: no richedit or tlbpin, no Microsoft text DLL" eval '! grep -qE "^   (richedit|tlbpin) " "$RUN/summary.txt" && [ ! -e "$RV20/msls31.dll" ] && [ ! -e "$RV20/riched20.dll" ]'
 check "2020: no failed.txt" test ! -e "$RUN/failed.txt"
 check "2020: rvtfix keeps CefSharp's flag off" grep -q '"RVTFIX_CEF_ARGS" = ""' "$BOTTLES/rvt2020-t/cxbottle.conf"
 # ./revit doctor after it: every check of the fixes is ok (the fake wine writes no registry: those checks come later)
@@ -1615,9 +1672,10 @@ check "make-apps 2027: no Revit Viewer app, the old one removed" test ! -e "$H/A
 reset; make_apps_sandbox 2026 rvt2026-t "Revit 2026" "Revit Viewer 2026"
 run_make_apps 2026 rvt2026-t; expect "make-apps 2026: the Revit Viewer app from its shortcut" 0 "done: ~/Applications/Revit Viewer 2026 (rvt2026-t).app"
 check "make-apps 2026: no theme part (no step theme)" eval '! grep -q "revit-macos/theme" "$H/Applications/Revit 2026 (rvt2026-t).app/Contents/Resources/script.txt"'
-check "make-apps 2026: watch-server first, from its copy in the bottle" eval 'grep -q "^do shell script \"(cd ~ && : revit-macos/watch-server; \[ -f .*/rvt2026-t/revit-macos/watch-server.pl. \] && /usr/bin/perl .* 7>&- 8>&- 9>&-; .*Revit.exe" "$H/Applications/Revit 2026 (rvt2026-t).app/Contents/Resources/script.txt" &&
+check "make-apps 2026: watch-server first, from its copy in the bottle" eval 'grep -q "^do shell script \": revit-macos/not-ready; if \[ -e .*/revit-macos/not-ready. \]; then .* exit 0; fi; (cd ~ && : revit-macos/watch-server; \[ -f .*/rvt2026-t/revit-macos/watch-server.pl. \] && /usr/bin/perl .* 7>&- 8>&- 9>&-; .*Revit.exe" "$H/Applications/Revit 2026 (rvt2026-t).app/Contents/Resources/script.txt" &&
   cmp -s "$R/scripts/watch-server.pl" "$BOTTLES/rvt2026-t/revit-macos/watch-server.pl"'
 check "make-apps 2026: no network part (no step network)" eval '! grep -q "revit-macos/network" "$H/Applications/Revit 2026 (rvt2026-t).app/Contents/Resources/script.txt" && [ ! -e "$BOTTLES/rvt2026-t/revit-macos/offline-start.sh" ]'
+check "make-apps 2026: the Viewer app checks not-ready first, then its old commands" grep -q "^do shell script \": revit-macos/not-ready; if \[ -e .*/revit-macos/not-ready. \]; then .* exit 0; fi; (cd ~ && .*Revit.exe.*/viewer\\|^do shell script \": revit-macos/not-ready; if \[ -e .*/revit-macos/not-ready. \]; then .* exit 0; fi; (cd ~ && .*Revit.exe" "$H/Applications/Revit Viewer 2026 (rvt2026-t).app/Contents/Resources/script.txt"
 check "make-apps 2026: watch-server only in the Revit app" eval '! grep -q watch-server "$H/Applications/Revit Viewer 2026 (rvt2026-t).app/Contents/Resources/script.txt"'
 # each app is built in a hidden <title> (<bottle>).new.app and replaces the old one only when complete
 APP27="$H/Applications/Revit 2027 (rvt2027-t).app"
@@ -1625,9 +1683,9 @@ reset; make_apps_sandbox 2027 rvt2027-t "Revit 2027"; run_make_apps 2027 rvt2027
 expect "make-apps 2027 with the step theme" 0 "done: ~/Applications/Revit 2027 (rvt2027-t).app"
 check "make-apps: built in the hidden .new.app, none left" eval 'called "osacompile [$H/Applications/.Revit 2027 (rvt2027-t).new.app]" &&
   [ ! -e "$H/Applications/.Revit 2027 (rvt2027-t).new.app" ] && [ -f "$APP27/Contents/Resources/script.txt" ]'
-check "make-apps 2027: watch-server, the theme part, then Revit" grep -q "^do shell script \"(cd ~ && : revit-macos/network;.*else : revit-macos/watch-server;.*revit-macos/theme.*themeset.exe.*Revit.exe" "$APP27/Contents/Resources/script.txt"
+check "make-apps 2027: watch-server, the theme part, then Revit" grep -q "^do shell script \": revit-macos/not-ready; if \[ -e .*/revit-macos/not-ready. \]; then .* exit 0; fi; (cd ~ && : revit-macos/network;.*else : revit-macos/watch-server;.*revit-macos/theme.*themeset.exe.*Revit.exe" "$APP27/Contents/Resources/script.txt"
 check "make-apps 2027: the copy of watch-server in the bottle" cmp -s "$R/scripts/watch-server.pl" "$BOTTLES/rvt2027-t/revit-macos/watch-server.pl"
-check "make-apps 2027: the network part around it all, the copy of offline-start.sh in the bottle" eval 'grep -q "^do shell script \"(cd ~ && : revit-macos/network; if .*/rvt2027-t/revit-macos/network.*offline-start.sh.* 2027 /bin/sh -c .*revit-macos/watch-server.*; else : revit-macos/watch-server;.*Revit.exe.*; fi) >/dev/null 2>&1 &\"$" "$APP27/Contents/Resources/script.txt" &&
+check "make-apps 2027: the network part around it all, the copy of offline-start.sh in the bottle" eval 'grep -q "^do shell script \": revit-macos/not-ready; if \[ -e .*/revit-macos/not-ready. \]; then .* exit 0; fi; (cd ~ && : revit-macos/network; if .*/rvt2027-t/revit-macos/network.*offline-start.sh.* 2027 /bin/sh -c .*revit-macos/watch-server.*; else : revit-macos/watch-server;.*Revit.exe.*; fi) >/dev/null 2>&1 &\"$" "$APP27/Contents/Resources/script.txt" &&
   cmp -s "$R/scripts/offline-start.sh" "$BOTTLES/rvt2027-t/revit-macos/offline-start.sh"'
 echo old > "$APP27/old"; mv "$BOTTLES/rvt2027-t/revit-macos" "$T/rm-saved"; : > "$BOTTLES/rvt2027-t/revit-macos"; run_make_apps 2027 rvt2027-t
 expect "make-apps: watch-server cannot be copied → 1" 1 ""
@@ -1644,7 +1702,12 @@ rm -f "$T/osa-fail"; rm -rf "$H/Applications/Autodesk Sign-In (rvt2027-t).app"; 
 expect "make-apps --revit-only" 0 "done: ~/Applications/Revit 2027 (rvt2027-t).app"
 check "make-apps --revit-only: the new Revit app, the Viewer app kept, no Sign-In app" eval '[ ! -f "$APP27/old" ] &&
   [ -d "$H/Applications/Revit Viewer 2027 (rvt2027-t).app" ] && [ ! -e "$H/Applications/Autodesk Sign-In (rvt2027-t).app" ]'
-run_make_apps 2027 rvt2027-t --bogus; expect "make-apps: an unknown third word → 2" 2 "Usage: scripts/make-apps.sh <year> <bottle> [--revit-only]"
+run_make_apps 2027 rvt2027-t --bogus; expect "make-apps: an unknown third word → 2" 2 "Usage: scripts/make-apps.sh <year> <bottle> [--revit-only | --remove]"
+# --remove: both apps go, also without the bottle; the Sign-In app stays (it is not a way to start Revit)
+mkdir -p "$H/Applications/Revit Viewer 2027 (rvt2027-t).app" "$H/Applications/Autodesk Sign-In (rvt2027-t).app"; rm -rf "$BOTTLES/rvt2027-t"
+run_make_apps 2027 rvt2027-t --remove; expect "make-apps --remove without the bottle" 0 "removed"
+check "make-apps --remove: the Revit and Viewer apps are gone" eval '[ ! -e "$APP27" ] && [ ! -e "$H/Applications/Revit Viewer 2027 (rvt2027-t).app" ]'
+check "make-apps --remove: the Sign-In app stays" test -d "$H/Applications/Autodesk Sign-In (rvt2027-t).app"
 # the real osacompile and osascript (on a Mac): the app's script runs the theme part and Revit with every path quoted
 if [ -x /usr/bin/osacompile ] && [ -x /usr/bin/osascript ]; then
   reset; make_apps_sandbox 2027 rvt2027-t "Revit 2027"; rm "$T/stubs/osacompile"
@@ -1671,6 +1734,9 @@ if [ -x /usr/bin/osacompile ] && [ -x /usr/bin/osascript ]; then
   check "app, themeset fails: Revit still starts" eval 'grep -q "themeset.exe" "$CALLS" && grep -q "Revit.exe" "$CALLS"'
   rm "$TD/themeset.exe"; osa_run
   check "app, no themeset.exe: no themeset, Revit starts" eval '! grep -q "themeset.exe" "$CALLS" && grep -q "Revit.exe" "$CALLS"'
+  : > "$BOTTLES/rvt2027-t/revit-macos/not-ready"; osa_run
+  check "app, an install that did not finish: nothing starts" eval '! grep -q "Revit.exe" "$CALLS" && ! grep -q wineserver "$CALLS"'
+  /usr/bin/pkill -f "did not finish. Run ./revit rebuild" 2>/dev/null; rm -f "$BOTTLES/rvt2027-t/revit-macos/not-ready"   # its alert
   # network=offline: the same app runs it all through offline-start.sh, under sandbox-exec (not where this shell runs in
   # a sandbox of its own: macOS allows none inside one). -k0 says no server runs; Revit.exe tries an outside address
   if /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true 2>/dev/null; then

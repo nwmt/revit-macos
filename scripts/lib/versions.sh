@@ -14,15 +14,20 @@ revit_years() { # the years with a profile, oldest first
 }
 revit_supported() { [[ "$1" =~ ^[0-9]{4}$ ]] && [ -f "$ROOT/scripts/profiles/$1.sh" ]; }
 REVIT_SUPPORTED=(); for _y in $(revit_years); do REVIT_SUPPORTED+=("$_y"); done; unset _y
+# the text DLLs a bottle on Wine's own RichEdit must not get from elsewhere (step wineriched, ./revit doctor): in system32
+# none or Wine's builtin, in the Revit folder none, and no DLL override for any of them
+WINE_TEXT_DLLS=(riched20 riched32 msftedit usp10 msls31 msls31_ms)
 CX_TESTED=26.3.0.39832   # the CrossOver build the status words were earned on (CFBundleVersion, crossover_build)
 
 load_profile() { # $1 = year: sets YEAR and the profile variables (scripts/profiles/<year>.sh); 1 = no such profile
   STATUS=""; TESTED=""; GAPS=""; INSTALLER=""; DOTNET=""; PRODKEY=""; SIGNIN=""; LICENSING_OK=""; STEPS=(); PKGS=""; REVITINI=(); THEME=0
   RICHEDIT=(); RVTFIX_ENV=(); DYNAMO=""; ADDIN_STEPS=(); ADDIN_WPF_SW=0; LOOKUP=""; PYREVIT=""; PYREVIT_ATTACH=""; ENSCAPE=""
-  EXTRAS=(); UI_LANGS=""
+  EXTRAS=(); UI_LANGS=""; CRITICAL_EXTRA=""
   revit_supported "$1" || return 1
   . "$ROOT/scripts/profiles/$1.sh"; YEAR="$1"
 }
+
+msls31_needed() { in_list msls31 ${RICHEDIT[@]+"${RICHEDIT[@]}"}; }   # after load_profile: the year needs the user's msls31.dll
 
 revit_dir_unix() { echo "$1/drive_c/Program Files/Autodesk/Revit $2"; }   # $1 = bottle path, $2 = year
 revit_input()     { echo "$DATA/installers/revit$1"; }   # what the install reads: a folder, or a link to the user's

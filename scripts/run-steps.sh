@@ -5,7 +5,8 @@
 #   REVIT_LANG=en-US (default) | ru-RU — Revit's interface language; ODIS_PKGS="A|B" — other packages for step pkgs
 # Each step is a function step_<name> in scripts/steps/*.sh. Its output goes to <run folder>/<step>.log; the run folder
 # is RUN_DIR (install.sh passes it) or a new logs/<bottle>/<time>-<RUN_KIND or steps>/. One line per step goes to
-# summary.txt, failed steps to failed.txt. A failed critical step stops the run: the steps after it need it. A run of
+# summary.txt, failed steps to failed.txt. A failed critical step (CRITICAL, and the profile's CRITICAL_EXTRA) stops the
+# run and leaves the file stopped in the run folder: the steps after it need it, and install.sh makes no apps. A run of
 # its own (not under install.sh) ends with a line in the bottle's run record (runlog_append in scripts/lib/common.sh).
 # Exit: 0 all done, 1 a step failed or the run was stopped (TERM/HUP after the current step), 2 bad arguments.
 set -uo pipefail
@@ -28,6 +29,12 @@ revit_bottle_name_ok "$NAME_ARG" \
 LIST=("$@"); [ ${#LIST[@]} -gt 0 ] || LIST=(${STEPS[@]+"${STEPS[@]}"})
 [ ${#LIST[@]} -gt 0 ] || usage_die "There are no steps to run for Revit $YEAR."
 for s in "${LIST[@]}"; do declare -F "step_$s" >/dev/null || usage_die "Unknown step: $s"; done
+if [ ${#RICHEDIT[@]} -eq 0 ]; then   # Microsoft's RichEdit and tlbpin over Wine's own: text would mix the two
+  for s in "${LIST[@]}"; do
+    case "$s" in richedit|tlbpin) usage_die "Revit $YEAR uses Wine's own RichEdit: step $s is not for it." ;; esac
+  done
+fi
+CRITICAL+=" $CRITICAL_EXTRA"
 
 lock_take "run-steps.sh $YEAR $NAME_ARG ${LIST[*]}"
 bottle_guard must_exist "$YEAR" "$NAME_ARG"
@@ -66,7 +73,9 @@ for s in "${LIST[@]}"; do
   [ $rc = 0 ] && continue
   emit_error "$s" "$(grep -v '^[[:space:]]*$' "$RUN_DIR/$s.log" 2>/dev/null | tail -5)"   # the step's own words, for the app
   echo "$s" >> "$RUN_DIR/failed.txt"; failed=1
-  case " $CRITICAL " in *" $s "*) echo "!! Step $s failed, and the steps after it need it: stopped." >&2; top_result failed; exit 1 ;; esac
+  case " $CRITICAL " in *" $s "*)
+    touch "$RUN_DIR/stopped"; echo "!! Step $s failed, and the steps after it need it: stopped." >&2; top_result failed; exit 1 ;;
+  esac
 done
 rm -f "$RUN_DIR/.detail" "$RUN_DIR/.skip"
 stop_check

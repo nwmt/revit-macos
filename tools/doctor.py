@@ -227,6 +227,7 @@ FIXES = {
     "enscape-off": _fix("Enscape does not load", why="it only moves Enscape's manifest"),
     "enscape-on": _fix("Enscape loads again", why="it only moves Enscape's manifest"),
     "pythonmcp": _fix("an AI assistant does not reach Revit 2020 (docs/mcp.md)", why="the mcp group checks its files"),
+    "wineriched": _fix("text in views fails: Microsoft's RichEdit files in a Wine-text bottle"),
     "revitmcp": _fix("an AI assistant does not reach Revit (docs/mcp.md)", why="the mcp group checks its files"),
     "revitmcp_experimental": _fix("an AI assistant does not reach Revit (docs/mcp.md)",
                                   why="the mcp group checks its files"),

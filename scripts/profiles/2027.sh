@@ -8,8 +8,8 @@ DOTNET=net10
 PRODKEY=829S1
 SIGNIN=idmgr
 LICENSING_OK="84"
-STEPS=(vc fonts dotnet licensing svcshim idmgr rvt pkgs asc revitini cfgcache register ncryptshim webview2 d3d9dxvk richedit
-  tlbpin warpshim gdoff rvtfix wv2fix downloads dynamo retina mackeys theme steel extras gdrive network)
+STEPS=(vc fonts dotnet licensing svcshim idmgr rvt pkgs asc revitini cfgcache register ncryptshim webview2 d3d9dxvk
+  warpshim gdoff rvtfix wineriched wv2fix downloads dynamo retina mackeys theme steel extras gdrive network)
 # materials v5, ENU content split into Imperial/Metric, core is CORE+COREADD+COREEXT, sample projects in RCLRVTSMPL;
 # no RET, RSA RoReinf, Generative Design; Dynamo 4.2 (ADIX). Geospatial Coordinate Systems: a dependency of DWGSHARED that
 # the manifest does not list; without it Revit can neither read nor assign a model's GIS coordinate system
@@ -33,7 +33,8 @@ UI_LANGS="en-US ru-RU"              # the other 12 interface languages (770 MB) 
 REVITINI=(Language.Select=ENU Misc.DisableMyInsights=1 Misc.DisableProjectCreationInHome=1
   Misc.EnableParametersService=0)
 THEME=1
-RICHEDIT=(msftedit riched20 usp10 msls31)
+RICHEDIT=()                        # text on Wine's own RichEdit (rvtfix fix 18): no Microsoft files, no msls31.dll
+CRITICAL_EXTRA="ncryptshim rvtfix wineriched"   # without them text crashes Revit: a failure stops the install
 RVTFIX_ENV=()
 DYNAMO=27.0                        # Dynamo 4.2 keeps its settings under DynamoRevit's version, 27.0
 ADDIN_STEPS=(revitlookup pyrevit trust wpfsw check)

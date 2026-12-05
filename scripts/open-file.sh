@@ -51,6 +51,8 @@ ro() { w "$EXE" "$@" 2>/dev/null; }
 
 lock_take --busy-exit 75 "./revit open $YEAR $NAME"
 bottle_guard running_ok "$YEAR" "$NAME"
+SFX="$(bottle_sfx "$NAME" "$YEAR")"
+[ ! -e "$B/revit-macos/not-ready" ] || die "The install of Revit $YEAR in $NAME did not finish. Run ./revit rebuild $YEAR$SFX or ./revit rollback $YEAR$SFX."
 pids="$(revit_pids "$B" "$YEAR")"
 [ "$(wc -w <<<"$pids")" -le 1 ] || die "Two Revit $YEAR windows run in $NAME and Windows would pick one. Quit one, then try again."
 DEADLINE=$((SECONDS + ${REVIT_OPEN_WAIT:-300}))

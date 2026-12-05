@@ -48,7 +48,9 @@ done
 
 # ---- install.sh, run for real with stub actions ----
 prep() { # preflight passes: fake CrossOver and tools, an unpacked installer, msls31.dll; every action is a stub
-    reset; mkdir -p "$CXF/bin" "$T/bin" "$R/installers/extracted/revit2024" "$R/installers/redist/win7sp1/x64"
+    reset; mkdir -p "$CXF/bin" "$T/bin" "$R/installers/extracted/revit2024" "$R/installers/extracted/revit2020" \
+      "$R/installers/extracted/revit2027" "$R/installers/redist/win7sp1/x64"
+    echo '<Setup/>' > "$R/installers/extracted/revit2020/setup.xml"; echo '<Setup/>' > "$R/installers/extracted/revit2027/setup.xml"
     # the Mac hardware checks pass in the sandbox copy, so these runs work on any machine
     sed -i '' -e 's|sysctl -n hw.optional.arm64|echo 1|' -e 's|sysctl -n sysctl.proc_translated|echo 0|' \
       -e 's|/usr/bin/arch -x86_64 /usr/bin/true|true|' "$R/install.sh"
@@ -124,7 +126,7 @@ mkdir -p "$BOTTLES/\$2/drive_c/Program Files/Autodesk/Revit \$1"; touch "$BOTTLE
 echo "Stopped." >&2; exit 1
 EOF
   chmod +x "$R/scripts/run-steps.sh"; inst 2024 rvt2024-t
-  if [ "$RC" = 1 ] && grep -qF "Step failed: scripts/run-steps.sh" <<<"$OUT" && ! grep -q make-apps "$T/calls"; then
+  if [ "$RC" = 1 ] && grep -qF "Step failed: scripts/run-steps.sh" <<<"$OUT" && [ "$(grep make-apps "$T/calls")" = "make-apps 2024 rvt2024-t --remove" ]; then
     ok "a runner that stopped without a failed step stops install.sh"
   else fail "a runner that stopped without a failed step stops install.sh" "rc=$RC
 $OUT"; fi
@@ -139,10 +141,59 @@ EOF
   (cd / && exec "${INST_ENV[@]}" /bin/bash "$R/install.sh" 2024 rvt2024-t) > "$T/out" 2>&1 & ip=$!
   for i in $(seq 1 50); do grep -q "run-steps started" "$T/calls" 2>/dev/null && break; sleep 0.2; done
   kill -TERM "$ip"; wait "$ip"; RC=$?
-  if [ "$RC" = 1 ] && grep -qx stopped "$T/calls" && grep -qF "Stopped." "$T/out" && ! grep -q make-apps "$T/calls"; then
+  if [ "$RC" = 1 ] && grep -qx stopped "$T/calls" && grep -qF "Stopped." "$T/out" && [ "$(grep make-apps "$T/calls")" = "make-apps 2024 rvt2024-t --remove" ]; then
     ok "TERM: install.sh stops after the running action"
   else fail "TERM: install.sh stops after the running action" "rc=$RC
 $(cat "$T/calls" "$T/out")"; fi
+  # a critical step that failed (the runner leaves stopped): install.sh stops without apps, and removes the bottle's
+  # launchers once (a rebuild keeps the name: the old ones would start the half-made bottle); the bottle stays not ready
+  for yc in "2020 ncryptshim" "2020 rvtfix" "2020 wineriched" "2027 ncryptshim" "2027 rvtfix" "2027 wineriched" "2024 rvt"; do
+    y="${yc% *}"; st="${yc#* }"; prep; cat > "$R/scripts/run-steps.sh" <<EOF
+#!/bin/bash
+echo "run-steps \$*" >> "$T/calls"
+mkdir -p "$BOTTLES/\$2/drive_c/Program Files/Autodesk/Revit \$1"; touch "$BOTTLES/\$2/drive_c/Program Files/Autodesk/Revit \$1/Revit.exe"
+echo $st >> "\$RUN_DIR/failed.txt"; touch "\$RUN_DIR/stopped"; exit 1
+EOF
+    chmod +x "$R/scripts/run-steps.sh"; inst "$y" "rvt$y-t"
+    if [ "$RC" = 1 ] && [ "$(grep make-apps "$T/calls")" = "make-apps $y rvt$y-t --remove" ] && [ -e "$BOTTLES/rvt$y-t/revit-macos/not-ready" ] \
+      && ! grep -qF "Some steps failed" <<<"$OUT"; then ok "$y: a failed $st stops install.sh, removes the launchers, not ready"
+    else fail "$y: a failed $st stops install.sh, removes the launchers, not ready" "rc=$RC
+$(cat "$T/calls")
+$OUT"; fi
+  done
+  # the mark comes right after the bottle action, before the steps; an install that ends well takes it away
+  prep; cat > "$R/scripts/run-steps.sh" <<EOF
+#!/bin/bash
+[ -e "$BOTTLES/\$2/revit-macos/not-ready" ] && echo "not-ready during steps" >> "$T/calls"
+mkdir -p "$BOTTLES/\$2/drive_c/Program Files/Autodesk/Revit \$1"; touch "$BOTTLES/\$2/drive_c/Program Files/Autodesk/Revit \$1/Revit.exe"
+EOF
+  chmod +x "$R/scripts/run-steps.sh"; inst 2027 rvt2027-t
+  if [ "$RC" = 0 ] && grep -qx "not-ready during steps" "$T/calls" && [ ! -e "$BOTTLES/rvt2027-t/revit-macos/not-ready" ] \
+    && grep -qx "make-apps 2027 rvt2027-t" "$T/calls" && ! grep -q -- "--remove" "$T/calls"; then ok "not-ready from the bottle action until the install ends well"
+  else fail "not-ready from the bottle action until the install ends well" "rc=$RC
+$(cat "$T/calls")"; fi
+  # TERM right after the bottle action (before the steps): one --remove, the mark stays
+  prep; cat > "$R/scripts/new-bottle.sh" <<EOF
+#!/bin/bash
+mkdir -p "$BOTTLES/\$2/drive_c"; printf '[Bottle]\n"Description" = "Revit %s"\n' "\$1" > "$BOTTLES/\$2/cxbottle.conf"
+echo "bottle made" >> "$T/calls"
+EOF
+  cat > "$R/scripts/run-steps.sh" <<EOF
+#!/bin/bash
+echo "run-steps started" >> "$T/calls"; sleep 10 >/dev/null 2>&1 9>&- & wait \$!
+EOF
+  chmod +x "$R/scripts/new-bottle.sh" "$R/scripts/run-steps.sh"
+  (cd / && exec "${INST_ENV[@]}" /bin/bash "$R/install.sh" 2027 rvt2027-t) > "$T/out" 2>&1 & ip=$!
+  for i in $(seq 1 50); do grep -q "bottle made" "$T/calls" 2>/dev/null && break; sleep 0.1; done
+  kill -TERM "$ip"; wait "$ip"; RC=$?
+  if [ "$RC" = 1 ] && [ "$(grep -c -- "--remove" "$T/calls")" = 1 ] && [ -e "$BOTTLES/rvt2027-t/revit-macos/not-ready" ]; then
+    ok "TERM after the bottle: one --remove, not ready"
+  else fail "TERM after the bottle: one --remove, not ready" "rc=$RC
+$(cat "$T/calls" "$T/out")"; fi
+  # 2020 and 2027 need no msls31.dll; 2024 does
+  prep; rm "$R/installers/redist/win7sp1/x64/msls31.dll"
+  for y in 2020 2027; do inst "$y" "rvt$y-t"; ! grep -qF "msls31.dll missing" <<<"$OUT" && ok "$y installs without msls31.dll" || fail "$y installs without msls31.dll" "$OUT"; done
+  inst 2024 rvt2024-t; [ "$RC" = 1 ] && grep -qF "msls31.dll missing" <<<"$OUT" && ok "2024 asks for msls31.dll" || fail "2024 asks for msls31.dll" "$OUT"
   prep; mkdir -p "$T/data/installers/extracted/revit2024" "$T/data/installers/redist/win7sp1/x64"
   echo '<Setup/>' > "$T/data/installers/extracted/revit2024/setup.xml"; touch "$T/data/installers/redist/win7sp1/x64/msls31.dll"
   rm -rf "$R/installers"; chmod -R a-w "$R"

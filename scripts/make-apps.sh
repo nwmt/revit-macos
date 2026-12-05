@@ -4,7 +4,9 @@
 #   started with /viewer), with their icons;
 #   Autodesk Sign-In (<bottle>).app when Revit signs in through the browser (profile SIGNIN=idmgr): the handler for
 #   adskidmgr:// and adsk.idmgr:// links, which passes them to AdskIdentityManager.exe in the bottle.
-# Usage: ./scripts/make-apps.sh <year> <bottle> [--revit-only]   (--revit-only: the Revit app alone, for ./revit set)
+# Usage: ./scripts/make-apps.sh <year> <bottle> [--revit-only | --remove]   (--revit-only: the Revit app alone, for
+#   ./revit set; --remove: delete the Revit and Viewer apps of the bottle, which need not exist, for an install that did
+#   not finish). Both apps first check the bottle's revit-macos/not-ready and start nothing while it is there
 # Why: CrossOver 26 cxmenu makes no app for "Revit <year>.lnk", and macOS does not know the sign-in link scheme (only
 # the bottle's registry has it: "Opening product" and nothing). The command line (/viewer, /language …) and the icon
 # come from the installer's Start Menu shortcuts (tools/win_shortcut.py), so nothing is hardcoded per year. The sign-in
@@ -16,11 +18,15 @@
 # bottle). Each app is built beside the old one and replaces it only when complete.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; . "$ROOT/scripts/lib/common.sh"
-REVIT_ONLY=0; [ $# -eq 3 ] && [ "$3" = --revit-only ] && REVIT_ONLY=1
-[ $# -eq 2 ] || [ $REVIT_ONLY = 1 ] || usage_die "Usage: scripts/make-apps.sh <year> <bottle> [--revit-only]"
+REVIT_ONLY=0; REMOVE=0; [ $# -eq 3 ] && [ "$3" = --revit-only ] && REVIT_ONLY=1; [ $# -eq 3 ] && [ "$3" = --remove ] && REMOVE=1
+[ $# -eq 2 ] || [ $REVIT_ONLY = 1 ] || [ $REMOVE = 1 ] || usage_die "Usage: scripts/make-apps.sh <year> <bottle> [--revit-only | --remove]"
 load_profile "$1" || usage_die "Revit $1 is not supported yet. Supported: ${REVIT_SUPPORTED[*]}."
 NAME="$2"; revit_bottle_name_ok "$NAME" || usage_die "Bottle name may contain only letters, digits, - and _: \"$NAME\""
 lock_take "make-apps.sh $YEAR $NAME"
+if [ $REMOVE = 1 ]; then   # before the bottle check: the bottle may be half made, or gone
+  rm -rf "$HOME/Applications/Revit $YEAR ($NAME).app" "$HOME/Applications/Revit Viewer $YEAR ($NAME).app" || exit 1
+  echo "removed: the Revit $YEAR apps of $NAME"; exit 0
+fi
 bottle_guard running_ok "$YEAR" "$NAME"
 B="$(bottle_path "$NAME")"; CXW="$CX/bin/wine"
 MENU="$B/drive_c/users/crossover/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Autodesk/Revit $YEAR"
@@ -56,6 +62,11 @@ network_line() { # $1 = what the Revit app runs (watch-server, theme, Revit): as
   in_list network ${STEPS[@]+"${STEPS[@]}"} || { printf '%s' "$1"; return 0; }
   printf '%s' ": revit-macos/network; if [ -e $(sq "$f") ] && [ \"\$(cat $(sq "$f") 2>/dev/null)\" != online ]; then if [ -f $(sq "$h") ]; then /bin/sh $(sq "$h") $(sq "$CX") $(sq "$B") $YEAR /bin/sh -c $(sq "$1"); else /usr/bin/osascript -e 'display alert \"Revit $YEAR\" message \"Revit cannot start without internet: part of this app is missing. Run ./revit doctor $YEAR.\"'; fi; else $1; fi"
 }
+ready_prefix() { # each app's very first part: a bottle whose install did not finish starts nothing, and says what to do
+  # (the alert in the background, like Revit below: the applet would wait for it otherwise)
+  local f="$B/revit-macos/not-ready" sfx; sfx="$(bottle_sfx "$NAME" "$YEAR")"
+  printf '%s' ": revit-macos/not-ready; if [ -e $(sq "$f") ]; then /usr/bin/osascript -e 'display alert \"Revit $YEAR\" message \"The install of Revit $YEAR in $NAME did not finish. Run ./revit rebuild $YEAR$sfx or ./revit rollback $YEAR$sfx.\"' >/dev/null 2>&1 & exit 0; fi; "
+}
 unix_path() { local p="${1#[Cc]:}"; echo "$B/drive_c${p//\\//}"; }   # C:\a\b → <bottle>/drive_c/a/b
 
 make_app() { # $1 = app title, $2 = Windows exe path, $3 = arguments, $4 = icon (Windows path, may be empty). Built in a
@@ -67,7 +78,7 @@ make_app() { # $1 = app title, $2 = Windows exe path, $3 = arguments, $4 = icon 
   # do shell script's output pipe open, so the applet waits (and sits in the Dock) until Revit quits.
   line="$pre$(sq "$CXW") --bottle $(sq "$NAME") $(sq "$2") $3"
   [ "$1" != "Revit $YEAR" ] || line="$(network_line "$line")"
-  line="(cd ~ && $line) >/dev/null 2>&1 &"
+  line="$(ready_prefix)(cd ~ && $line) >/dev/null 2>&1 &"
   if ! make_app_in "$tmp" "$1" "$line" "$4"; then rm -rf "$tmp"; return 1; fi
   rm -rf "$app" && mv "$tmp" "$app" || { rm -rf "$tmp"; return 1; }
   touch "$app"

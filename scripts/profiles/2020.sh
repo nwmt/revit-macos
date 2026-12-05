@@ -7,12 +7,13 @@ DOTNET=netfx47                     # the installer's 4.7; 4.7.2 and 4.8 crash Re
 PRODKEY=829L1
 SIGNIN=adsso
 LICENSING_OK="1"                   # the licensing installer's takeown and `sc sdshow` fail under Wine
-STEPS=(netfx vc fonts licensing svcshim adsso rcl rvt ret materials register ncryptshim ssoenv wbemshim richedit dynamo
-  d3d9dxvk warpshim rvtfix tlbpin samples retina mackeys steel gdrive)
+STEPS=(netfx vc fonts licensing svcshim adsso rcl rvt ret materials register ncryptshim ssoenv wbemshim dynamo
+  d3d9dxvk warpshim rvtfix wineriched samples retina mackeys steel gdrive)
 PKGS=""
 REVITINI=()
 THEME=0
-RICHEDIT=(riched20 usp10 msls31)
+RICHEDIT=()                        # text on Wine's own RichEdit (rvtfix fix 18): no Microsoft files, no msls31.dll
+CRITICAL_EXTRA="ncryptshim rvtfix wineriched"   # without them text crashes Revit: a failure stops the install
 RVTFIX_ENV=(RVTFIX_CEF_ARGS=)      # rvtfix's CefSharp flag is off: never tried on 2020's CefSharp panels
 DYNAMO=2.3
 ADDIN_STEPS=(revitlookup pyrevit trust check)

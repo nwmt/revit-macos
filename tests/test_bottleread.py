@@ -23,6 +23,42 @@ def pe_with_version(ms_hi, ms_lo, ls_hi, ls_lo, pad=5000):
     return b"MZ" + bytes(62) + b"Wine builtin DLL" + bytes(pad) + decoy + bytes(7) + fixed + bytes(100)
 
 
+def pe_exports(target="msls31_ms", names=("LsCreateContext", "LsDestroyContext"), empty=(1,), own_code=False):
+    """A minimal PE32+ whose export directory has len(names) + len(empty) slots: each name forwards to
+    "<target>.<name>" (or, with own_code, the first is code), the slots in empty have address 0 (an ordinal the .def
+    leaves out, like 38 in tools/shims/tlbpin/msls31.def). One section at RVA 0x1000 holds it all."""
+    nslots = len(names) + len(empty)
+    base = 0x1000
+    exp = bytearray(40)
+    funcs_at, names_at = 40, 40 + 4 * nslots
+    ords_at = names_at + 4 * len(names)
+    strs = bytearray()
+    str_at = ords_at + 2 * len(names)
+    funcs, name_ptrs, ords = [0] * nslots, [], []
+    slot = 0
+    for i, n in enumerate(names):
+        while slot in empty:
+            slot += 1
+        name_ptrs.append(base + str_at + len(strs)); strs += n.encode() + b"\0"
+        if own_code and i == 0:
+            funcs[slot] = 0x3000   # outside the export directory: code of its own
+        else:
+            funcs[slot] = base + str_at + len(strs); strs += f"{target}.{n}".encode() + b"\0"
+        ords.append(slot); slot += 1
+    body = exp
+    body += b"".join(struct.pack("<I", f) for f in funcs) + b"".join(struct.pack("<I", x) for x in name_ptrs)
+    body += b"".join(struct.pack("<H", o) for o in ords) + strs
+    struct.pack_into("<IIIIIIIIII", body, 0, 0, 0, 0, 0, 1, nslots, len(names), base + funcs_at, base + names_at, base + ords_at)
+    pe, opt = 0x80, 0x80 + 24
+    hdr = bytearray(0x400)
+    hdr[:2] = b"MZ"; struct.pack_into("<I", hdr, 0x3C, pe); hdr[pe:pe + 4] = b"PE\0\0"
+    struct.pack_into("<HHIIIHH", hdr, pe + 4, 0x8664, 1, 0, 0, 0, 240, 0x2022)
+    struct.pack_into("<H", hdr, opt, 0x20B)
+    struct.pack_into("<II", hdr, opt + 112, base, len(body))   # data directory 0: exports
+    struct.pack_into("<8sIIII", hdr, opt + 240, b".edata", len(body), base, len(body), 0x400)
+    return bytes(hdr) + bytes(body)
+
+
 class Tmp(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -212,6 +248,58 @@ class Journals(Tmp):
         p = self.write("g.txt", b"one\nend without newline")   # the real end of a file: kept
         self.assertEqual(list(br.read_lines(p)), ["one", "end without newline"])
 
+
+class Forwarder(Tmp):
+    def test_every_export_forwards(self):
+        self.assertTrue(br.pe_forwards_to(self.write("a.dll", pe_exports()), "msls31_ms"))
+        self.assertTrue(br.pe_forwards_to(self.write("b.dll", pe_exports()), "MSLS31_MS"))
+
+    def test_other_target_or_own_code_or_none(self):
+        self.assertFalse(br.pe_forwards_to(self.write("a.dll", pe_exports(target="other")), "msls31_ms"))
+        self.assertFalse(br.pe_forwards_to(self.write("b.dll", pe_exports(own_code=True)), "msls31_ms"))
+        self.assertFalse(br.pe_forwards_to(self.write("c.dll", pe_exports(names=())), "msls31_ms"))
+        self.assertFalse(br.pe_forwards_to(self.write("d.dll", b"MZ" + bytes(200)), "msls31_ms"))
+        self.assertFalse(br.pe_forwards_to(self.path("none.dll"), "msls31_ms"))
+
+    def test_cli(self):
+        p = self.write("a.dll", pe_exports())
+        tool = os.path.join(TOOLS, "bottleread.py")
+        self.assertEqual(subprocess.run([sys.executable, "-I", "-B", tool, "forwarder", p, "msls31_ms"]).returncode, 0)
+        self.assertEqual(subprocess.run([sys.executable, "-I", "-B", tool, "forwarder", p, "x"]).returncode, 1)
+
+
+class WineText(Tmp):
+    NAMES = ["riched20", "riched32", "msftedit", "usp10", "msls31", "msls31_ms"]
+
+    def bottle(self):
+        b = os.path.join(self.d, "b")
+        for n in ("riched20", "usp10", "msls31"):
+            self.write(f"b/drive_c/windows/system32/{n}.dll", b"MZ" + bytes(62) + b"Wine builtin DLL" + bytes(64))
+        os.makedirs(os.path.join(b, "drive_c", "Revit"), exist_ok=True)
+        self.write("b/user.reg", b"WINE REGISTRY Version 2\n")
+        return b, os.path.join(b, "drive_c", "Revit")
+
+    def test_clean_bottle(self):
+        b, rd = self.bottle()
+        self.assertEqual(br.wine_text_problems(b, rd, self.NAMES), [])
+
+    def test_each_rule(self):
+        b, rd = self.bottle()
+        self.write("b/drive_c/windows/system32/riched20.dll", b"MZ microsoft")
+        self.write("b/drive_c/Revit/msls31.dll", b"MZ tlbpin")
+        self.write("b/user.reg", b'WINE REGISTRY Version 2\n[Software\\\\Wine\\\\DllOverrides] 1\n"*usp10"="native"\n'
+                   b'"C:\\\\x\\\\msftedit.dll"="native"\n"other"="native"\n'
+                   b'[Software\\\\Wine\\\\AppDefaults\\\\Revit.exe\\\\DllOverrides] 1\n"msls31_ms"="native,builtin"\n')
+        got = sorted(br.wine_text_problems(b, rd, self.NAMES))
+        self.assertEqual(got, sorted([("riched20", "system32 (not Wine's builtin)"), ("msls31", "Revit folder"),
+                                      ("usp10", "DllOverrides"), ("msftedit", "DllOverrides"),
+                                      ("msls31_ms", "AppDefaults\\Revit.exe\\DllOverrides")]))
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["make-forwarder-pe"]:   # tests/steps.sh: a tlbpin-shaped msls31.dll
+    with open(sys.argv[2], "wb") as f:
+        f.write(pe_exports())
+    sys.exit(0)
 
 if __name__ == "__main__":
     unittest.main()

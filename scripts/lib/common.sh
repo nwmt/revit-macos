@@ -86,7 +86,7 @@ profile_json() { # the profile load_profile loaded, as one JSON object (tools/do
   out+=",\"STEPS\":$(json_list ${STEPS[@]+"${STEPS[@]}"}),\"PKGS\":$(json_list ${pk[@]+"${pk[@]}"})"
   out+=",\"REVITINI\":$(json_list ${REVITINI[@]+"${REVITINI[@]}"}),\"RICHEDIT\":$(json_list ${RICHEDIT[@]+"${RICHEDIT[@]}"})"
   out+=",\"RVTFIX_ENV\":$(json_list ${RVTFIX_ENV[@]+"${RVTFIX_ENV[@]}"}),\"ADDIN_STEPS\":$(json_list ${ADDIN_STEPS[@]+"${ADDIN_STEPS[@]}"})"
-  out+=",\"EXTRAS\":$(json_list ${EXTRAS[@]+"${EXTRAS[@]}"})}"
+  out+=",\"EXTRAS\":$(json_list ${EXTRAS[@]+"${EXTRAS[@]}"}),\"WINE_TEXT_DLLS\":$(json_list "${WINE_TEXT_DLLS[@]}")}"
   printf '%s\n' "$out"
 }
 emit() { # $1 = event, then key and JSON value pairs (strings through json_str, numbers as they are)

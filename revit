@@ -266,7 +266,8 @@ if [ "$CMD" = status ]; then
     n="$(basename "$b")"; rv=false; [ -f "$(revit_dir_unix "$b" "$ys")/Revit.exe" ] && rv=true
     pids="$(revit_pids "$b" "$ys" | paste -sd, -)"; run_=false; [ -z "$pids" ] || run_=true
     b_x=""; [ "$JSON" = 0 ] || b_x="$(status_extra "$b" "$ys" "$tm" "$gd")"
-    b_json+="${b_json:+,}{\"name\":$(json_str "$n"),\"year\":$(json_str "$ys"),\"revit\":$rv,\"running\":$run_,\"revit_pids\":[$pids],\"addins\":[$(status_addins "$b" "$ys")],\"theme_mode\":$(json_str "$tm"),\"gdrive\":$gd$b_x}"
+    rd_=true; [ ! -e "$b/revit-macos/not-ready" ] || rd_=false   # an install that did not finish: no start button
+    b_json+="${b_json:+,}{\"name\":$(json_str "$n"),\"year\":$(json_str "$ys"),\"revit\":$rv,\"running\":$run_,\"revit_pids\":[$pids],\"addins\":[$(status_addins "$b" "$ys")],\"theme_mode\":$(json_str "$tm"),\"gdrive\":$gd,\"ready\":$rd_$b_x}"
     human+="$(printf '  %-14s Revit %s%s' "$n" "$ys" "$([ $run_ = true ] && echo ', running')")"$'\n'
   done
   p_json=""; p_left=""; p_human=""   # restore points, of bottles that are gone too; sizes from point.conf: status runs often
@@ -289,8 +290,10 @@ if [ "$CMD" = status ]; then
     cxv="$(crossover_version)"; cxs=false   # supported: the major version the status words were earned on
     [ "$cxf" = true ] && [ -n "$cxv" ] && [ "${cxv%%.*}" = "${CX_TESTED%%.*}" ] && cxs=true
     ms=false; [ -f "$DATA/installers/redist/win7sp1/x64/msls31.dll" ] && ms=true
-    printf '{"crossover":{"found":%s,"path":%s,"version":%s,"supported":%s},"rosetta":%s,"msls31":%s,' \
-      "$cxf" "$(json_str "$CX")" "$(json_str "$cxv")" "$cxs" "$ros" "$ms"
+    mn=""   # which years ask for the user's msls31.dll
+    for y_ in "${REVIT_SUPPORTED[@]}"; do mn+="${mn:+,}\"$y_\":$( (load_profile "$y_" && msls31_needed) && echo true || echo false)"; done
+    printf '{"crossover":{"found":%s,"path":%s,"version":%s,"supported":%s},"rosetta":%s,"msls31":%s,"msls31_needed":{%s},' \
+      "$cxf" "$(json_str "$CX")" "$(json_str "$cxv")" "$cxs" "$ros" "$ms" "$mn"
     printf '"busy":{"busy":%s,"command":%s,"run_id":%s,"pid":%s,"pid_start":%s,"pgid":%s,"ctx":%s},' "$busy" \
       "$(json_str "$([ $busy = true ] && lock_owner)")" "$(json_str "$(lock_owner_field run_id)")" "$(json_str "$(lock_owner_field pid)")" \
       "$(json_str "$(lock_owner_field pid_start)")" "$(json_str "$(lock_owner_field pgid)")" "$(json_str "$(lock_owner_field ctx)")"
@@ -661,6 +664,7 @@ case "$CMD" in
     need_crossover; bottle_guard running_ok "$YEAR" "$NAME"
     lock_take --busy-exit 75 "./revit start $YEAR $NAME"
     bottle_guard running_ok "$YEAR" "$NAME"
+    [ ! -e "$B/revit-macos/not-ready" ] || die "The install of Revit $YEAR in $NAME did not finish. Run ./revit rebuild $YEAR$SFX or ./revit rollback $YEAR$SFX."
     [ -z "$(revit_pids "$B" "$YEAR")" ] || exit 0
     SA="$HOME/Applications/Revit $YEAR ($NAME).app"; [ "$VIEWER" = 0 ] || SA="$HOME/Applications/Revit Viewer $YEAR ($NAME).app"; SM="$B/revit-macos/open-start"
     ! revit_attempt_fresh "$SM" || exit 0
@@ -928,6 +932,11 @@ case "$CMD" in
     point_rm "$IN"; point_rm "$OLD" || echo "Could not delete the old files: the next ./revit rollback $YEAR$SFX or ./revit points $YEAR$SFX --clear old does."
     if [ -n "$bid_old" ] && [ "$bid_old" != "$(sed -n 's/^"BottleID" = //p' "$B/cxbottle.conf" 2>/dev/null)" ]; then
       menu_apps_remove "$NAME"   # they point at the bottle that was replaced
+    fi
+    if [ -e "$B/revit-macos/not-ready" ]; then   # the point was taken from an install that did not finish
+      echo "The restored bottle is an unfinished install: run ./revit rebuild $YEAR$SFX" >&2; exit 1
+    elif [ -f "$(revit_dir_unix "$B" "$YEAR")/Revit.exe" ] && ! "$ROOT/scripts/make-apps.sh" "$YEAR" "$NAME" </dev/null 7>&-; then
+      echo "The bottle is back, but its apps could not be made: run ./revit rebuild $YEAR$SFX or make-apps again" >&2; exit 1
     fi
     echo "Revit $YEAR ($NAME) is back. Start it from ~/Applications. The restore point stays: ./revit points $YEAR$SFX" ;;
   points)

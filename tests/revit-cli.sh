@@ -73,6 +73,8 @@ reset() { # a fresh sandbox for each test
   cp "$REPO/scripts/lib/addins.sh" "$REPO/scripts/lib/points.sh" "$REPO/scripts/lib/mcp.sh" "$REPO/scripts/lib/pymcp.sh" "$REPO/scripts/lib/shims.sh" "$REPO/scripts/lib/handoff.sh" "$R/scripts/lib/" 2>/dev/null
   [ ! -f "$REPO/scripts/mcp-launch.sh" ] || cp "$REPO/scripts/mcp-launch.sh" "$R/scripts/"; cp "$REPO/scripts/hittest-launch.sh" "$REPO/scripts/uibridge-launch.sh" "$REPO/scripts/theme-launch.sh" "$REPO/scripts/open-file.sh" "$R/scripts/"; cp "$REPO/scripts/lib/wine.sh" "$R/scripts/lib/"; cp -R "$REPO/scripts/addins" "$REPO/scripts/steps" "$R/scripts/" 2>/dev/null
   stub "$R/install.sh"; stub "$R/scripts/run-steps.sh"; stub "$R/scripts/launch.sh"; stub "$R/scripts/smoke.sh"
+  # make-apps (./revit rollback): records its call; fails while $T/make-apps-fails exists
+  printf '#!/bin/bash\necho "make-apps $*" >> "%s"\n[ ! -e "%s/make-apps-fails" ]\n' "$CALLS" "$T" > "$R/scripts/make-apps.sh"; chmod +x "$R/scripts/make-apps.sh"
   # ensure_shim's builder: done when build/<shim>/ holds a file, else it fails
   printf '#!/bin/bash\nfor f in "$(dirname "$0")/../build/$1"/*; do [ -f "$f" ] && exit 0; done\necho "no $1 to build"; exit 1\n' \
     > "$R/scripts/build-shims.sh"; chmod +x "$R/scripts/build-shims.sh"
@@ -896,6 +898,10 @@ fake_wine; run_data "$T/data" doctor 2027; check "doctor with an MCP install, da
 reset; run "" status --json; check "status --json: msls31 false, then true once the file is there (1)" grep -qE '"rosetta":(true|false),"msls31":false,' <<<"$OUT"
 mkdir -p "$R/installers/redist/win7sp1/x64"; touch "$R/installers/redist/win7sp1/x64/msls31.dll"; run "" status --json
 check "status --json: msls31 false, then true once the file is there (2)" grep -qF '"msls31":true,' <<<"$OUT"
+check "status --json: which years need msls31.dll" grep -qF '"msls31_needed":{"2020":false,"2021":true,"2023":true,"2024":true,"2025":true,"2026":true,"2027":false},' <<<"$OUT"
+reset; bottle rvt2024-a 2024 2024; bottle rvt2024-b 2024 2024; mkdir -p "$BOTTLES/rvt2024-b/revit-macos"; : > "$BOTTLES/rvt2024-b/revit-macos/not-ready"
+run "" status --json
+check "status --json: ready, false for an install that did not finish" eval 'grep -qE "\"name\":\"rvt2024-a\",[^{]*(\{[^}]*\}[^{}]*)*\"ready\":true" <<<"$OUT" && grep -qE "\"name\":\"rvt2024-b\",[^{]*(\{[^}]*\}[^{}]*)*\"ready\":false" <<<"$OUT"'
 reset; cx_app 26.3.0; CXF="$T/CrossOver.app/Contents/SharedSupport/CrossOver" run "" status --json
 check "status --json: crossover supported for 26.3.0" grep -qE '"crossover":\{"found":true,"path":"[^"]*","version":"26.3.0","supported":true\}' <<<"$OUT"
 reset; cx_app 25.1.0; CXF="$T/CrossOver.app/Contents/SharedSupport/CrossOver" run "" status --json
@@ -1857,6 +1863,12 @@ expect "a failed copy stops the rebuild" 1 "Nothing was deleted"
 check "failed copy: no install.sh, no partial left" eval 'not_called "install.sh" && [ -z "$(pt_ids rvt2024-a)" ]'
 
 reset; run "" rollback 2024; expect "rollback without a point" 1 "There is no restore point"
+reset; pt_bottle rvt2024-a 2024; pt_make rvt2024-a 2024 20260101-000000; touch "$T/make-apps-fails"; run "" rollback 2024 --yes
+expect "rollback: apps that cannot be made → 1" 1 "The bottle is back, but its apps could not be made: run ./revit rebuild 2024 or make-apps again"
+reset; pt_bottle rvt2024-a 2024; mkdir -p "$BOTTLES/rvt2024-a/revit-macos"; : > "$BOTTLES/rvt2024-a/revit-macos/not-ready"
+pt_make rvt2024-a 2024 20260101-000000; rm "$BOTTLES/rvt2024-a/revit-macos/not-ready"; run "" rollback 2024 --yes
+expect "rollback to a point of an unfinished install → 1" 1 "The restored bottle is an unfinished install: run ./revit rebuild 2024"
+check "rollback to an unfinished install: no apps made" not_called "make-apps"
 reset; pt_bottle rvt2024-a 2024; pt_make rvt2024-a 2024 20260101-000000; pt_make rvt2024-a 2024 20260201-000000
 echo newer > "$PR/rvt2024-a/20260201-000000/bottle/mark"; echo older > "$PR/rvt2024-a/20260101-000000/bottle/mark"
 echo current > "$BOTTLES/rvt2024-a/mark"; touch "$BOTTLES/rvt2024-a/.extra"; ino="$(stat -f %i "$BOTTLES/rvt2024-a")"
@@ -1896,6 +1908,7 @@ reset; pt_bottle rvt2024-a 2024; pt_make rvt2024-a 2024 20260101-000000; pt_make
 echo newer > "$PR/rvt2024-a/20260201-000000/bottle/mark"; echo older > "$PR/rvt2024-a/20260101-000000/bottle/mark"
 echo current > "$BOTTLES/rvt2024-a/mark"; touch "$BOTTLES/rvt2024-a/.extra"; ino="$(stat -f %i "$BOTTLES/rvt2024-a")"
 run "2024" rollback 2024; expect "rollback" 0 "is back"
+check "rollback: the bottle's apps are made again" called "make-apps 2024 rvt2024-a"
 check "rollback: the newest point" grep -qx newer "$BOTTLES/rvt2024-a/mark"
 check "rollback: hidden files of the point, none of the bottle" eval '[ -f "$BOTTLES/rvt2024-a/.hidden" ] && [ ! -e "$BOTTLES/rvt2024-a/.extra" ]'
 check "rollback: the bottle's folder is the same folder" eval '[ "$(stat -f %i "$BOTTLES/rvt2024-a")" = "$ino" ]'
@@ -2063,6 +2076,13 @@ open_world; frevit; run "" start 2027; expect "start: Revit runs" 0 ""
 check "start: Revit runs, no app started" eval '[ ! -e "$T/opened" ]'
 open_world; fake_lock "somebody"; run "" start 2027; expect "start: busy → 75" 75 "Try again later"; stop_fakes
 open_world; rm -rf "$H/Applications/Revit 2027 (rvt2027-a).app"; run "" start 2027; expect "start: no app" 1 "There is no"
+not_ready() { mkdir -p "$BOTTLES/$1/revit-macos"; : > "$BOTTLES/$1/revit-macos/not-ready"; }
+open_world; not_ready rvt2027-a; run "" start 2027
+expect "start: an install that did not finish is refused" 1 "The install of Revit 2027 in rvt2027-a did not finish. Run ./revit rebuild 2027 or ./revit rollback 2027."
+check "start: not ready, no app started" eval '[ ! -e "$T/opened" ]'
+open_world; not_ready rvt2027-a; run "" open "$H/Documents/p.rvt"
+expect "open: an install that did not finish is refused" 1 "did not finish. Run ./revit rebuild 2027 or ./revit rollback 2027."
+check "open: not ready, no app started" eval '[ ! -e "$T/opened" ]'
 open_world; frevit; run "" open "$H/Documents/p.rvt"
 expect "open: Revit runs → sent to it" 0 "Opened in Revit 2027 (rvt2027-a)."
 check "open: running Revit: no app started" eval '[ ! -e "$T/opened" ]'

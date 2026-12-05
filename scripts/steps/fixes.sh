@@ -11,13 +11,26 @@ step_ncryptshim() { # Wine's ncrypt cannot import a private ECDSA P-256 key (ECC
   detail "Revit $YEAR\\ncrypt.dll + AppDefaults\\Revit.exe ncrypt=native,builtin"
 }
 
+shim_pair_refresh() { # rvtfix and tlbpin come from one release: the cursor cache moved from one to the other. Whichever
+  # of them the bottle has (by its files, not the profile) gets this release's file, before the step puts in its own.
+  # Microsoft's own msls31.dll (no forwarders) is not tlbpin and stays. 1, with nothing written, if a shim is not there
+  local s32="$B/drive_c/windows/system32"
+  ensure_shim ncryptshim && ensure_shim rvtfix && ensure_shim tlbpin || return 1
+  if [ -f "$RD/rvtfix.dll" ]; then cp "$(shim_dir)/ncryptshim/ncrypt.dll" "$(shim_dir)/rvtfix/rvtfix.dll" "$RD/" || return 1; fi
+  if [ -f "$RD/msls31_ms.dll" ] && python3 -I -B "$ROOT/tools/bottleread.py" forwarder "$RD/msls31.dll" msls31_ms; then
+    cp "$(shim_dir)/tlbpin/msls31.dll" "$RD/msls31.dll" || return 1
+    ! python3 -I -B "$ROOT/tools/bottleread.py" forwarder "$s32/msls31.dll" msls31_ms || cp "$(shim_dir)/tlbpin/msls31.dll" "$s32/msls31.dll" || return 1
+  fi
+  return 0
+}
 step_rvtfix() { # Wine fixes inside the Revit process (tools/shims/rvtfix, loaded by our ncrypt.dll: run after ncryptshim),
   # made in memory: drag and drop on another process's window (WebView2 start screen), WebView2 and CefSharp browser
-  # flags, OGSDeviceDX11.dll loading d3dwp.dll (warpshim), USER32!IsWindow for DesktopMFC.dll. Bottles from before
-  # patched those two files on disk: the originals (.orig) go back. RVTFIX_ENV (profile): bottle settings for it
+  # flags, OGSDeviceDX11.dll loading d3dwp.dll (warpshim), USER32!IsWindow for DesktopMFC.dll, text on Wine's own
+  # RichEdit, the cursor position cache. Bottles from before patched those two files on disk: the originals (.orig) go
+  # back. RVTFIX_ENV (profile): bottle settings for it
   local f
+  shim_pair_refresh || return 1
   for f in OGSDeviceDX11.dll DesktopMFC.dll; do [ ! -f "$RD/$f.orig" ] || mv -f "$RD/$f.orig" "$RD/$f" || return 1; done
-  ensure_shim ncryptshim && ensure_shim rvtfix || return 1
   cp "$(shim_dir)/ncryptshim/ncrypt.dll" "$(shim_dir)/rvtfix/rvtfix.dll" "$RD/" || return 1
   [ ${#RVTFIX_ENV[@]} -eq 0 ] || bottle_env "${RVTFIX_ENV[@]}" || return 1
   detail "rvtfix.dll + ncrypt.dll (loads rvtfix) → Revit $YEAR${RVTFIX_ENV[0]:+; ${RVTFIX_ENV[*]}}"
@@ -57,17 +70,26 @@ step_richedit() { # Microsoft's x64 RichEdit (Windows 7 SP1) for Revit.exe: TOM 
   detail "${RICHEDIT[*]} → Revit $YEAR + system32 (AppDefaults Revit.exe native,builtin)"
 }
 
-step_tlbpin() { # LoadRegTypeLib(LIBID_tom) and cursor position caches for Revit.exe (tools/shims/tlbpin, built as msls31.dll,
-  # forwards to Microsoft's msls31_ms.dll): otherwise the TOM typelib is parsed again for every text and views are
-  # created 2–3× slower. Run after richedit
+step_tlbpin() { # LoadRegTypeLib(LIBID_tom) cache for Revit.exe (tools/shims/tlbpin, built as msls31.dll, forwards to
+  # Microsoft's msls31_ms.dll): otherwise the TOM typelib is parsed again for every text and views are created 2–3×
+  # slower. Run after richedit
   local rx="$DATA/installers/redist/win7sp1/x64" d
-  ensure_shim tlbpin || return 1
+  shim_pair_refresh || return 1
   for d in "$B/drive_c/windows/system32" "$RD"; do cp "$rx/msls31.dll" "$d/msls31_ms.dll" || return 1; done
   put_native_dll msls31 "$(shim_dir)/tlbpin/msls31.dll" "$RD" || return 1
   app_override Revit.exe msls31_ms || return 1
-  detail "msls31.dll (shim: TOM and cursor caches) → msls31_ms.dll"
+  detail "msls31.dll (shim: TOM cache) → msls31_ms.dll"
 }
 
+step_wineriched() { # Revit's text on Wine's own RichEdit (rvtfix fix 18) needs every text DLL to be Wine's: a Microsoft
+  # riched20 or msls31 left by a package, a copy by hand or an override would take its place. Checks, changes nothing
+  local bad
+  bad="$(wine_text_check "$B" "$RD")" && { detail "${WINE_TEXT_DLLS[*]}: Wine's own"; return 0; }
+  printf '%s\n' "$bad"
+  echo "Text DLLs that are not Wine's are in this bottle. Make it again: ./revit rebuild $YEAR$(bottle_sfx "$NAME" "$YEAR")"
+  detail "not Wine's: $(cut -d: -f1 <<<"$bad" | sort -u | tr '\n' ' ' | sed 's/ $//')"
+  return 1
+}
 step_d3d9dxvk() { # Direct3D 9 (WPF panels, OGS DX9) through wined3d → GL_INVALID_FRAMEBUFFER_OPERATION and a crash:
   # DXVK's d3d9.dll for Revit.exe instead. Its "Wine builtin DLL" marker would make Wine load its own d3d9: the copy
   # gets another marker (tools/pe_mark.py)

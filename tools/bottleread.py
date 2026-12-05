@@ -7,6 +7,8 @@
   bottleread.py reg <system.reg|user.reg> <key>  the values of one registry key as JSON
   bottleread.py version <file.exe|dll>          the FileVersion of a PE file
   bottleread.py marker <file.dll>               the Wine marker in a PE header, if any
+  bottleread.py forwarder <file.dll> <dll>      exit 0 if every export forwards to <dll>. (our tlbpin's msls31.dll)
+  bottleread.py winetext <bottle> <Revit folder> <name>…   text DLLs from elsewhere in a Wine-text bottle, one per line
 
 A library first: tools/doctor.py, tools/report.py and tools/smoke.py import it. Unlike bottle_env.py and
 revitini.py, which always rewrite their file, these functions only read, so they are safe on a bottle that is in use.
@@ -221,6 +223,71 @@ def pe_marker(path):
     return None
 
 
+def pe_forwards_to(path, dll):
+    """True if the PE file has exports and every one of them is a forwarder into dll ("msls31_ms" → "msls31_ms.<name>");
+    an empty slot (address 0, an ordinal left out of a .def) is no export. False for anything else, also a broken file."""
+    import struct
+    try:
+        with open(path, "rb") as f:
+            data = f.read(64 * 1024 * 1024)
+        pe = struct.unpack_from("<I", data, 0x3C)[0]
+        if data[:2] != b"MZ" or data[pe:pe + 4] != b"PE\0\0":
+            return False
+        nsec, optsize = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+        opt = pe + 24
+        magic = struct.unpack_from("<H", data, opt)[0]
+        dd = opt + (112 if magic == 0x20B else 96)
+        exp_rva, exp_size = struct.unpack_from("<II", data, dd)
+        if not exp_rva:
+            return False
+        secs = [struct.unpack_from("<IIII", data, opt + optsize + 40 * i + 8) for i in range(nsec)]
+
+        def off(rva):
+            for vsize, va, rawsize, raw in secs:
+                if va <= rva < va + max(vsize, rawsize):
+                    return raw + rva - va
+            raise ValueError("rva outside the sections")
+        e = off(exp_rva)
+        nfuncs, funcs = struct.unpack_from("<I", data, e + 20)[0], struct.unpack_from("<I", data, e + 28)[0]
+        want, seen = dll.lower().encode() + b".", 0
+        for i in range(nfuncs):
+            rva = struct.unpack_from("<I", data, off(funcs) + 4 * i)[0]
+            if not rva:
+                continue
+            if not exp_rva <= rva < exp_rva + exp_size:
+                return False   # code: an export of its own
+            o = off(rva)
+            if not data[o:data.index(b"\0", o)].lower().startswith(want):
+                return False
+            seen += 1
+        return seen > 0
+    except (OSError, ValueError, struct.error, IndexError):
+        return False
+
+
+def wine_text_problems(bottle, revit_dir, names):
+    """In a bottle whose text runs on Wine's own RichEdit: each of names (riched20, msls31, …) that is not Wine's, as
+    (name, where). system32: absent or Wine's builtin; the Revit folder: absent; no DllOverrides entry for it (by name,
+    *name or a full path), neither for Revit.exe nor for the bottle."""
+    out = []
+    s32 = os.path.join(bottle, "drive_c", "windows", "system32")
+    for n in names:
+        p = os.path.join(s32, n + ".dll")
+        if os.path.exists(p) and pe_marker(p) != b"Wine builtin DLL":
+            out.append((n, "system32 (not Wine's builtin)"))
+        if os.path.exists(os.path.join(revit_dir, n + ".dll")):
+            out.append((n, "Revit folder"))
+    reg = read_reg(os.path.join(bottle, "user.reg"))
+    for key, where in (("software\\wine\\appdefaults\\revit.exe\\dlloverrides", "AppDefaults\\Revit.exe\\DllOverrides"),
+                       ("software\\wine\\dlloverrides", "DllOverrides")):
+        for v in reg.get(key, {}):
+            base = re.split(r"[\\/]", v.lstrip("*"))[-1]
+            base = base[:-4] if base.endswith(".dll") else base
+            if base in names:
+                out.append((base, where))
+    return out
+
+
 def pe_file_version(path, limit=256 * 1024 * 1024):
     """FileVersion "a.b.c.d" from the PE's VS_FIXEDFILEINFO (found by its signature), or None."""
     try:
@@ -337,6 +404,13 @@ def main():
         if not v:
             sys.exit(1)
         print(v)
+    elif cmd == "forwarder" and len(sys.argv) == 4:
+        sys.exit(0 if pe_forwards_to(path, sys.argv[3]) else 1)
+    elif cmd == "winetext" and len(sys.argv) >= 5:
+        bad = wine_text_problems(path, sys.argv[3], [n.lower() for n in sys.argv[4:]])
+        for n, where in bad:
+            print(f"{n}: {where}")
+        sys.exit(1 if bad else 0)
     elif cmd == "marker":
         m = pe_marker(path)
         if not m:
