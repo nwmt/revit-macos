@@ -5,7 +5,7 @@
  *
  * trace       OutputDebugString of one line that starts with "[SHIM_NAME] " (CX_DEBUGMSG=+debugstr shows it)
  * alloc_near  executable memory within 4 GB above a module: an export entry is a 32-bit RVA from the module's base
- * write_jump  "mov rax, <dest>; jmp rax" (12 bytes) over code, with the page made writable for the moment (tlbpin)
+ * write_jump  "mov rax, <dest>; jmp rax" (12 bytes) over code, with the page made writable for the moment (tlbpin, rvtfix)
  * patch_export  points one export of a loaded module at a hook through a jump written into memory from alloc_near;
  *             the caller flushes the instruction cache over its thunks once they are all written
  */

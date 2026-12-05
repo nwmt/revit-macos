@@ -146,6 +146,13 @@
  *    CreateTextServices export; at the first document, check how Wine lays out its objects (self-check) and put our
  *    methods into its method tables, group by group. Nothing if riched20 was loaded before rvtfix, or is not Wine's.
  *    Only in Revit.exe. RVTFIX_RICHEDIT set and empty disables.
+ * 19. Cursor position cache (2027 and every year; was in tlbpin): revitmfc polls the mouse during long edits
+ *    (GetWindowRect, GetCursorPos, GetAsyncKeyState, PtInRect), about 21 % of "modifying the group by adding a curtain
+ *    wall". While the mouse is still, Wine asks the macOS driver on every GetCursorPos (~12 us; on Windows < 1 us).
+ *    Fix: win32u!NtUserGetCursorPos gets a jump to our function (its 32-byte syscall stub is position-independent and is
+ *    copied to a trampoline); a position is reused for 10 ms. When the mouse moves, Wine updates it from events anyway.
+ *    A stub of another shape (for one, an older tlbpin hooked it first) is left alone. Only in Revit.exe.
+ *    RVTFIX_CURSOR set and empty disables.
  */
 #include <windows.h>
 #include <ole2.h>
@@ -1353,6 +1360,68 @@ static void fix_dragdrop(void)
     FlushInstructionCache(GetCurrentProcess(), thunks, 32);
 }
 
+/* ---- 19: cursor position cache ---- */
+#define CURSOR_TTL_MS 10
+static BYTE *cursor_tramp;                 /* copy of the original win32u!NtUserGetCursorPos stub */
+static volatile LONG64 cursor_xy;          /* x in the low half, y in the high half */
+static volatile ULONGLONG cursor_at;       /* GetTickCount64 of the last real query */
+static LONG cursor_hits;
+
+static BOOL WINAPI hook_NtUserGetCursorPos(POINT *pt)
+{
+    ULONGLONG now = GetTickCount64();
+    BOOL ret;
+    if (pt && now - cursor_at < CURSOR_TTL_MS) {
+        LONG64 v = cursor_xy;
+        pt->x = (LONG)v;
+        pt->y = (LONG)(v >> 32);
+        InterlockedIncrement(&cursor_hits);
+        return TRUE;
+    }
+    ret = ((BOOL (WINAPI *)(POINT *))cursor_tramp)(pt);
+    if (ret && pt) {
+        cursor_xy = (LONG64)(ULONG)pt->x | ((LONG64)pt->y << 32);
+        cursor_at = now;
+    }
+    return ret;
+}
+
+/* mov r10, rcx; mov eax, <n>; then Wine's fixed syscall tail (no RIP-relative addressing) */
+static const BYTE cursor_stub_tail[24] = {0xf6, 0x04, 0x25, 0x08, 0x03, 0xfe, 0x7f, 0x01, 0x75, 0x03, 0x0f, 0x05,
+                                          0xc3, 0xeb, 0x01, 0xc3, 0xff, 0x14, 0x25, 0x00, 0x10, 0xfe, 0x7f, 0xc3};
+
+static void fix_cursor(void)
+{
+    WCHAR path[MAX_PATH], *slash, env[8];
+    HMODULE w32u = GetModuleHandleW(L"win32u.dll");
+    BYTE *stub;
+    DWORD old;
+    if (!GetModuleFileNameW(NULL, path, MAX_PATH) || !(slash = wcsrchr(path, L'\\')) || lstrcmpiW(slash + 1, L"Revit.exe"))
+        return;
+    SetLastError(0);   /* an empty variable leaves the last error as it was */
+    if (!GetEnvironmentVariableW(L"RVTFIX_CURSOR", env, 8) && GetLastError() != ERROR_ENVVAR_NOT_FOUND) {
+        trace("cursor: disabled (RVTFIX_CURSOR is empty)\n");
+        return;
+    }
+    stub = w32u ? (BYTE *)GetProcAddress(w32u, "NtUserGetCursorPos") : NULL;
+    if (!stub || stub[0] != 0x4c || stub[1] != 0x8b || stub[2] != 0xd1 || stub[3] != 0xb8 ||
+        memcmp(stub + 8, cursor_stub_tail, sizeof(cursor_stub_tail))) {
+        trace("cursor: win32u!NtUserGetCursorPos is an unknown stub, not hooked\n");
+        return;
+    }
+    if (!(cursor_tramp = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE))) return;
+    CopyMemory(cursor_tramp, stub, 32);
+    VirtualProtect(cursor_tramp, 4096, PAGE_EXECUTE_READ, &old);
+    FlushInstructionCache(GetCurrentProcess(), cursor_tramp, 32);
+    if (!write_jump(stub, (void *)hook_NtUserGetCursorPos)) {
+        trace("cursor: win32u!NtUserGetCursorPos not writable, not hooked\n");
+        VirtualFree(cursor_tramp, 0, MEM_RELEASE);
+        cursor_tramp = NULL;
+        return;
+    }
+    trace("cursor: hooked win32u!NtUserGetCursorPos %p (cache %u ms)\n", stub, CURSOR_TTL_MS);
+}
+
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, void *reserved)
 {
     if (reason == DLL_PROCESS_ATTACH) {
@@ -1371,8 +1440,11 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, void *reserved)
         fix_dpipark();
         fix_tokenadmin();
         fix_pdftitle();
+        fix_cursor();
         richedit_at_start();
         watch_dlls(); /* under the loader lock: no DLL loads between the checks above and this */
+    } else if (reason == DLL_PROCESS_DETACH && cursor_hits) {
+        trace("cursor cache hits: %ld\n", cursor_hits);
     }
     return TRUE;
 }
