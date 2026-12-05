@@ -105,7 +105,7 @@
  *    windows up by awareness, so per-monitor and system requests stay as they are. Only in Revit 2027's Revit.exe, the
  *    one tested. RVTFIX_DPIPARK set and empty disables.
  *
- * 4, 5, 10, 14 and 15 run when the DLL loads (LdrRegisterDllNotification), or at once if it is already loaded.
+ * 4, 5, 10, 14, 15 and 18 run when the DLL loads (LdrRegisterDllNotification), or at once if it is already loaded.
  *
  * Diagnostics: OutputDebugString with the "[rvtfix]" prefix (CX_DEBUGMSG=+debugstr).
  * 13. Models that crash on open while pyRevit is loaded (2020: ArchiveException 105, "can't fix the ordering of
@@ -140,6 +140,12 @@
  *    "<label><tab><name in UTF-8>" is appended to C:\rvt-pdf\titles.txt; the script looks its %%Title up there.
  *    If the line cannot be written, the job keeps its name. Only if C:\rvt-pdf exists (step pdfprinter). Only in
  *    Revit.exe. RVTFIX_PDFTITLE set and empty disables.
+ * 18. Text on Wine's builtin RichEdit (2020 and 2027 bottles without Microsoft's RichEdit; richedit.c): Revit draws text
+ *    through a windowless RichEdit (CreateTextServices and TOM), and parts of Wine's TOM are stubs: Revit 2020 crashes on
+ *    its first sheet, grid labels, tags and notes go missing. Fix: when Wine's riched20 loads from system32, hook its
+ *    CreateTextServices export; at the first document, check how Wine lays out its objects (self-check) and put our
+ *    methods into its method tables, group by group. Nothing if riched20 was loaded before rvtfix, or is not Wine's.
+ *    Only in Revit.exe. RVTFIX_RICHEDIT set and empty disables.
  */
 #include <windows.h>
 #include <ole2.h>
@@ -148,6 +154,7 @@
 #include <winspool.h>
 #define SHIM_NAME "rvtfix"
 #include "hook.h"
+#include "richedit.h"
 
 typedef HRESULT (WINAPI *revoke_fn)(HWND);
 typedef HRESULT (WINAPI *register_fn)(HWND, IDropTarget *);
@@ -241,6 +248,9 @@ static VOID CALLBACK on_dll(ULONG reason, const dll_notif_data *d, void *ctx)
     if (wv2_args[0] && !lstrcmpiW(name, L"WebView2Loader.dll")) {
         WCHAR full[MAX_PATH]; lstrcpynW(full, d->FullDllName->Buffer, min(MAX_PATH, d->FullDllName->Length / 2 + 1));
         patch_loader((HMODULE)d->DllBase, full);
+    } else if (!lstrcmpiW(name, L"riched20.dll")) {
+        WCHAR full[MAX_PATH]; lstrcpynW(full, d->FullDllName->Buffer, min(MAX_PATH, d->FullDllName->Length / 2 + 1));
+        richedit_on_load((HMODULE)d->DllBase, full);
     } else if (!lstrcmpiW(name, L"xul.dll") || !lstrcmpiW(name, L"mozglue.dll")) patch_gecko((BYTE *)d->DllBase, name);
     else patch_autodesk((HMODULE)d->DllBase, name);
 }
@@ -1361,6 +1371,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, void *reserved)
         fix_dpipark();
         fix_tokenadmin();
         fix_pdftitle();
+        richedit_at_start();
         watch_dlls(); /* under the loader lock: no DLL loads between the checks above and this */
     }
     return TRUE;
