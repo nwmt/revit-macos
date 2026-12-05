@@ -662,6 +662,210 @@ static HRESULT WINAPI h_settab(ITextDocument *d, float v)
     return hr;
 }
 
+/* ---- temporary formatting (tomApplyTmp), only for fonts of our documents ----
+ * Revit 2027 closing its text editor: font = range.GetFont, font.Reset(tomApplyTmp), setters, font.Reset(tomApplyNow),
+ * range.SetFont(font). Microsoft shows that formatting and keeps it out of the text. Wine has no tomApplyTmp, writes a
+ * setter of a font with a range straight into the text, and its apply stores points where CHARFORMAT wants twips
+ * (9 pt became \fs0). Wine is never told: a marked font keeps every property set in a shadow here. */
+#ifndef tomApplyTmp
+#define tomApplyTmp 4
+#endif
+#define FONT_LONGS X(Style) X(AllCaps) X(Animation) X(BackColor) X(Bold) X(Emboss) X(ForeColor) X(Hidden) X(Engrave) \
+    X(Italic) X(LanguageID) X(Outline) X(Protected) X(Shadow) X(SmallCaps) X(StrikeThrough) X(Subscript) X(Superscript) \
+    X(Underline) X(Weight)
+#define FONT_FLOATS X(Kerning) X(Position) X(Size) X(Spacing)
+enum {
+#define X(n) F_##n,
+    FONT_LONGS FONT_FLOATS
+#undef X
+    F_COUNT
+};
+enum {   /* slots of the group, in the order they are added */
+    S_Reset, S_Release, S_SetDuplicate, S_SetName, S_GetName, S_RangeSetFont, S_SelSetFont,
+#define X(n) S_Set##n, S_Get##n,
+    FONT_LONGS FONT_FLOATS
+#undef X
+    S_COUNT
+};
+struct rx_tmp { ITextFont *font; BYTE set[F_COUNT]; union { float f; LONG l; } v[F_COUNT]; BSTR name; BOOL name_set; };
+static struct rx_group G_font = {"temporary formatting"};
+static SRWLOCK tmp_lock = SRWLOCK_INIT;
+static struct rx_tmp *tmps;
+static LONG ntmp, maxtmp;
+static LONG rx_tmp_other_logged;
+
+static struct rx_tmp *tmp_find(ITextFont *f)   /* tmp_lock held */
+{
+    LONG i;
+    for (i = 0; i < ntmp; i++) if (tmps[i].font == f) return &tmps[i];
+    return NULL;
+}
+static void tmp_drop(struct rx_tmp *t)   /* tmp_lock held exclusive */
+{
+    if (t->name) SysFreeString(t->name);
+    *t = tmps[--ntmp];
+}
+static void tmp_mark(ITextFont *f)
+{
+    struct rx_tmp *t;
+    AcquireSRWLockExclusive(&tmp_lock);
+    if (!(t = tmp_find(f))) {
+        if (ntmp == maxtmp) {
+            LONG n = maxtmp ? maxtmp * 2 : 16;
+            void *p = tmps ? HeapReAlloc(GetProcessHeap(), 0, tmps, n * sizeof(*tmps)) : HeapAlloc(GetProcessHeap(), 0, n * sizeof(*tmps));
+            if (p) { tmps = p; maxtmp = n; }
+        }
+        if (ntmp < maxtmp) { t = &tmps[ntmp++]; t->name = NULL; }
+    }
+    if (t) {
+        if (t->name) SysFreeString(t->name);
+        memset(t, 0, sizeof(*t));
+        t->font = f;
+    }
+    ReleaseSRWLockExclusive(&tmp_lock);
+}
+static BOOL tmp_unmark(ITextFont *f)   /* TRUE if it was marked */
+{
+    struct rx_tmp *t;
+    if (!ntmp) return FALSE;
+    AcquireSRWLockExclusive(&tmp_lock);
+    if ((t = tmp_find(f))) tmp_drop(t);
+    ReleaseSRWLockExclusive(&tmp_lock);
+    return t != NULL;
+}
+static BOOL tmp_marked(ITextFont *f)
+{
+    BOOL r;
+    if (!ntmp) return FALSE;
+    AcquireSRWLockShared(&tmp_lock);
+    r = tmp_find(f) != NULL;
+    ReleaseSRWLockShared(&tmp_lock);
+    return r;
+}
+static BOOL tmp_set(ITextFont *f, int prop, const void *v)   /* a marked font: into the shadow */
+{
+    struct rx_tmp *t;
+    if (!ntmp) return FALSE;
+    AcquireSRWLockExclusive(&tmp_lock);
+    if ((t = tmp_find(f))) { memcpy(&t->v[prop], v, sizeof(t->v[prop])); t->set[prop] = 1; }
+    ReleaseSRWLockExclusive(&tmp_lock);
+    return t != NULL;
+}
+static BOOL tmp_get(ITextFont *f, int prop, void *v)   /* a value the shadow has */
+{
+    struct rx_tmp *t;
+    BOOL r = FALSE;
+    if (!ntmp) return FALSE;
+    AcquireSRWLockShared(&tmp_lock);
+    if ((t = tmp_find(f)) && t->set[prop]) { memcpy(v, &t->v[prop], sizeof(t->v[prop])); r = TRUE; }
+    ReleaseSRWLockShared(&tmp_lock);
+    return r;
+}
+
+#define FORIG(slot, type) ((type)G_font.orig[slot])
+#define X(n) \
+    static HRESULT WINAPI hf_Set##n(ITextFont *f, LONG v) \
+    { return G_font.on && tmp_set(f, F_##n, &v) ? S_OK : FORIG(S_Set##n, HRESULT (WINAPI *)(ITextFont *, LONG))(f, v); } \
+    static HRESULT WINAPI hf_Get##n(ITextFont *f, LONG *v) \
+    { return G_font.on && v && tmp_get(f, F_##n, v) ? S_OK : FORIG(S_Get##n, HRESULT (WINAPI *)(ITextFont *, LONG *))(f, v); }
+FONT_LONGS
+#undef X
+#define X(n) \
+    static HRESULT WINAPI hf_Set##n(ITextFont *f, float v) \
+    { return G_font.on && tmp_set(f, F_##n, &v) ? S_OK : FORIG(S_Set##n, HRESULT (WINAPI *)(ITextFont *, float))(f, v); } \
+    static HRESULT WINAPI hf_Get##n(ITextFont *f, float *v) \
+    { return G_font.on && v && tmp_get(f, F_##n, v) ? S_OK : FORIG(S_Get##n, HRESULT (WINAPI *)(ITextFont *, float *))(f, v); }
+FONT_FLOATS
+#undef X
+
+static HRESULT WINAPI hf_SetName(ITextFont *f, BSTR v)
+{
+    struct rx_tmp *t = NULL;
+    if (G_font.on && ntmp) {
+        AcquireSRWLockExclusive(&tmp_lock);
+        if ((t = tmp_find(f))) {
+            if (t->name) SysFreeString(t->name);
+            t->name = v ? SysAllocString(v) : NULL;
+            t->name_set = TRUE;
+        }
+        ReleaseSRWLockExclusive(&tmp_lock);
+    }
+    return t ? S_OK : FORIG(S_SetName, HRESULT (WINAPI *)(ITextFont *, BSTR))(f, v);
+}
+static HRESULT WINAPI hf_GetName(ITextFont *f, BSTR *v)
+{
+    struct rx_tmp *t = NULL;
+    if (G_font.on && v && ntmp) {
+        AcquireSRWLockShared(&tmp_lock);
+        if ((t = tmp_find(f)) && t->name_set) *v = t->name ? SysAllocString(t->name) : NULL;
+        else t = NULL;
+        ReleaseSRWLockShared(&tmp_lock);
+    }
+    return t ? S_OK : FORIG(S_GetName, HRESULT (WINAPI *)(ITextFont *, BSTR *))(f, v);
+}
+static HRESULT WINAPI hf_SetDuplicate(ITextFont *f, ITextFont *src)   /* marked: not kept, not written */
+{
+    if (G_font.on && tmp_marked(f)) {
+        if (!InterlockedExchange(&rx_tmp_other_logged, 1)) trace("richedit: SetDuplicate on a temporary font, not kept\n");
+        return S_OK;
+    }
+    return FORIG(S_SetDuplicate, HRESULT (WINAPI *)(ITextFont *, ITextFont *))(f, src);
+}
+
+static HRESULT WINAPI hf_Reset(ITextFont *f, LONG v)
+{
+    if (!G_font.on) return FORIG(S_Reset, HRESULT (WINAPI *)(ITextFont *, LONG))(f, v);
+    if (v == tomApplyTmp) {
+        if (rx_owned(rx_ts_of_font(f))) { tmp_mark(f); return S_OK; }
+    } else if (tmp_marked(f)) {
+        if (v == tomApplyNow) return S_OK;   /* the shadow stays out of the text */
+        tmp_unmark(f);
+    }
+    return FORIG(S_Reset, HRESULT (WINAPI *)(ITextFont *, LONG))(f, v);
+}
+
+static ULONG WINAPI hf_Release(ITextFont *f)   /* the mark goes with the last reference, before the address is reused */
+{
+    ULONG n;
+    if (!G_font.on || !ntmp) return FORIG(S_Release, ULONG (WINAPI *)(ITextFont *))(f);
+    AcquireSRWLockExclusive(&tmp_lock);
+    n = FORIG(S_Release, ULONG (WINAPI *)(ITextFont *))(f);
+    if (!n) { struct rx_tmp *t = tmp_find(f); if (t) tmp_drop(t); }
+    ReleaseSRWLockExclusive(&tmp_lock);
+    return n;
+}
+
+static HRESULT WINAPI hf_RangeSetFont(ITextRange *r, ITextFont *f)   /* the end of the sequence: nothing written */
+{
+    if (G_font.on && f && tmp_unmark(f)) return S_OK;
+    return FORIG(S_RangeSetFont, HRESULT (WINAPI *)(ITextRange *, ITextFont *))(r, f);
+}
+static HRESULT WINAPI hf_SelSetFont(ITextRange *r, ITextFont *f)
+{
+    if (G_font.on && f && tmp_unmark(f)) return S_OK;
+    return FORIG(S_SelSetFont, HRESULT (WINAPI *)(ITextRange *, ITextFont *))(r, f);
+}
+
+static void add_font(void)
+{
+    ITextFontVtbl *fv = vt_font;
+    void *slots[S_COUNT] = {0}, *hooks[S_COUNT] = {0};
+    int i;
+    slots[S_Reset] = &fv->Reset; hooks[S_Reset] = (void *)hf_Reset;
+    slots[S_Release] = &fv->Release; hooks[S_Release] = (void *)hf_Release;
+    slots[S_SetDuplicate] = &fv->SetDuplicate; hooks[S_SetDuplicate] = (void *)hf_SetDuplicate;
+    slots[S_SetName] = &fv->SetName; hooks[S_SetName] = (void *)hf_SetName;
+    slots[S_GetName] = &fv->GetName; hooks[S_GetName] = (void *)hf_GetName;
+    slots[S_RangeSetFont] = &((ITextRangeVtbl *)vt_range)->SetFont; hooks[S_RangeSetFont] = (void *)hf_RangeSetFont;
+    slots[S_SelSetFont] = &((ITextSelectionVtbl *)vt_sel)->SetFont; hooks[S_SelSetFont] = (void *)hf_SelSetFont;
+#define X(n) slots[S_Set##n] = &fv->Set##n; hooks[S_Set##n] = (void *)hf_Set##n; \
+             slots[S_Get##n] = &fv->Get##n; hooks[S_Get##n] = (void *)hf_Get##n;
+    FONT_LONGS FONT_FLOATS
+#undef X
+    for (i = 0; i < S_COUNT; i++) rx_add(&G_font, slots[i], hooks[i]);   /* index i is S_* */
+    rx_group_install(&G_font);
+}
+
 static void rx_one(struct rx_group *g, void *slot, void *hook) { rx_add(g, slot, hook); rx_group_install(g); }
 
 static void rx_install_groups(void)
@@ -683,6 +887,7 @@ static void rx_install_groups(void)
     rx_add(&G_tab, &dv->GetDefaultTabStop, (void *)h_gettab);
     rx_add(&G_tab, &dv->SetDefaultTabStop, (void *)h_settab);
     rx_group_install(&G_tab);
+    add_font();
     if (rx_test) {
         G_test.name = "test";
         rx_add(&G_test, &rv->GetStoryLength, (void *)t_story_length);
