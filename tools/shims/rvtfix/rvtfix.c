@@ -144,8 +144,10 @@
  *    through a windowless RichEdit (CreateTextServices and TOM), and parts of Wine's TOM are stubs: Revit 2020 crashes on
  *    its first sheet, grid labels, tags and notes go missing. Fix: when Wine's riched20 loads from system32, hook its
  *    CreateTextServices export; at the first document, check how Wine lays out its objects (self-check) and put our
- *    methods into its method tables, group by group. Nothing if riched20 was loaded before rvtfix, or is not Wine's.
- *    Only in Revit.exe. RVTFIX_RICHEDIT set and empty disables.
+ *    methods into its method tables, group by group. Text that Revit zooms (2x on Retina) kept its old widths: Wine keeps
+ *    a style's Uniscribe cache across EM_SETZOOM; riched20's gdi32 ScriptShape/ScriptPlace imports free a cache whose
+ *    height no longer matches the font in the DC, nothing is written to the document. Nothing if riched20 was loaded
+ *    before rvtfix, or is not Wine's. Only in Revit.exe. RVTFIX_RICHEDIT set and empty disables.
  * 19. Cursor position cache (2027 and every year; was in tlbpin): revitmfc polls the mouse during long edits
  *    (GetWindowRect, GetCursorPos, GetAsyncKeyState, PtInRect), about 21 % of "modifying the group by adding a curtain
  *    wall". While the mouse is still, Wine asks the macOS driver on every GetCursorPos (~12 us; on Windows < 1 us).

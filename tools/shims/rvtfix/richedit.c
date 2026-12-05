@@ -19,6 +19,7 @@
 #include <richedit.h>
 #include <richole.h>
 #include <tom.h>
+#include <usp10.h>
 #define SHIM_NAME "rvtfix"
 #include "hook.h"
 #include "richedit.h"
@@ -171,6 +172,8 @@ struct rx_group {
     void **slot[RX_GROUP_MAX];
     void *hook[RX_GROUP_MAX];
     void *orig[RX_GROUP_MAX];
+    BYTE *img;                         /* where the original slots must point; NULL: riched20 */
+    SIZE_T img_size;
     volatile LONG on;
 };
 
@@ -198,8 +201,9 @@ static BOOL rx_group_install(struct rx_group *g)
     if (g->too_many || !g->n) { trace("richedit: group %s: %d slots, not installed\n", g->name, g->n); return FALSE; }
     for (i = 0; i < g->n; i++) {
         if (!rd(g->slot[i], &g->orig[i])) { trace("richedit: group %s: slot %d unreadable, not installed\n", g->name, i); return FALSE; }
-        if (!in_image(g->orig[i])) {
-            trace("richedit: group %s: slot %d points outside riched20 (%p), not installed\n", g->name, i, g->orig[i]);
+        if (g->img ? (BYTE *)g->orig[i] < g->img || (BYTE *)g->orig[i] >= g->img + g->img_size : !in_image(g->orig[i])) {
+            trace("richedit: group %s: slot %d points outside %s (%p), not installed\n", g->name, i, g->img ? "its DLL" : "riched20",
+                  g->orig[i]);
             return FALSE;
         }
     }
@@ -932,6 +936,80 @@ static void rx_install_groups(void)
     }
 }
 
+/* ---- zoom: Wine keeps a style's Uniscribe cache (style->script_cache) across EM_SETZOOM, so a zoomed text keeps the
+ * glyph widths of the old size while its height grows. riched20 shapes every run through its gdi32 imports ScriptShape
+ * and ScriptPlace with that cache: a cache whose height no longer matches the font selected into the DC is freed
+ * first, and the original builds it again. Nothing is written to the document (undo, modify flag and RTF stay). ---- */
+
+typedef HRESULT (WINAPI *shape_fn)(HDC, SCRIPT_CACHE *, const WCHAR *, int, int, SCRIPT_ANALYSIS *, WORD *, WORD *,
+                                   SCRIPT_VISATTR *, int *);
+typedef HRESULT (WINAPI *place_fn)(HDC, SCRIPT_CACHE *, const WORD *, int, const SCRIPT_VISATTR *, SCRIPT_ANALYSIS *,
+                                   int *, GOFFSET *, ABC *);
+typedef HRESULT (WINAPI *cache_height_fn)(HDC, SCRIPT_CACHE *, LONG *);
+typedef HRESULT (WINAPI *free_cache_fn)(SCRIPT_CACHE *);
+static struct rx_group G_zoom = {"zoom"};
+static cache_height_fn p_cache_height;
+static free_cache_fn p_free_cache;
+static LONG rx_zoom_logged;
+
+static void cache_fresh(HDC dc, SCRIPT_CACHE *sc)
+{
+    LONG h;
+    TEXTMETRICW tm;
+    if (!G_zoom.on || !dc || !sc || !*sc) return;
+    if (p_cache_height(dc, sc, &h) != S_OK || !GetTextMetricsW(dc, &tm) || tm.tmHeight == h) return;
+    p_free_cache(sc);
+    if (!InterlockedExchange(&rx_zoom_logged, 1)) trace("richedit: zoom: a text style's glyph cache renewed (%ld -> %ld)\n", h, tm.tmHeight);
+}
+
+static HRESULT WINAPI h_shape(HDC dc, SCRIPT_CACHE *sc, const WCHAR *s, int n, int max, SCRIPT_ANALYSIS *a, WORD *g,
+                              WORD *c, SCRIPT_VISATTR *v, int *ng)
+{
+    cache_fresh(dc, sc);
+    return ORIG(G_zoom, 0, shape_fn)(dc, sc, s, n, max, a, g, c, v, ng);
+}
+
+static HRESULT WINAPI h_place(HDC dc, SCRIPT_CACHE *sc, const WORD *g, int n, const SCRIPT_VISATTR *v, SCRIPT_ANALYSIS *a,
+                              int *adv, GOFFSET *off, ABC *abc)
+{
+    cache_fresh(dc, sc);
+    return ORIG(G_zoom, 1, place_fn)(dc, sc, g, n, v, a, adv, off, abc);
+}
+
+static void **import_slot(BYTE *base, const char *dll, const char *fn)   /* its import address table entry, or NULL */
+{
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    IMAGE_DATA_DIRECTORY dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    IMAGE_IMPORT_DESCRIPTOR *d;
+    if (!dir.VirtualAddress) return NULL;
+    for (d = (IMAGE_IMPORT_DESCRIPTOR *)(base + dir.VirtualAddress); d->Name; d++) {
+        IMAGE_THUNK_DATA *nm, *at;
+        if (lstrcmpiA((char *)(base + d->Name), dll)) continue;
+        nm = (IMAGE_THUNK_DATA *)(base + (d->OriginalFirstThunk ? d->OriginalFirstThunk : d->FirstThunk));
+        at = (IMAGE_THUNK_DATA *)(base + d->FirstThunk);
+        for (; nm->u1.AddressOfData; nm++, at++)
+            if (!IMAGE_SNAP_BY_ORDINAL(nm->u1.Ordinal) && !strcmp((char *)((IMAGE_IMPORT_BY_NAME *)(base + nm->u1.AddressOfData))->Name, fn))
+                return (void **)&at->u1.Function;
+    }
+    return NULL;
+}
+
+static void add_zoom(BYTE *riched20)
+{
+    HMODULE gdi = GetModuleHandleW(L"gdi32.dll");
+    void **shape = import_slot(riched20, "gdi32.dll", "ScriptShape"), **place = import_slot(riched20, "gdi32.dll", "ScriptPlace");
+    if (!gdi || !shape || !place || !(p_cache_height = (cache_height_fn)GetProcAddress(gdi, "ScriptCacheGetHeight")) ||
+        !(p_free_cache = (free_cache_fn)GetProcAddress(gdi, "ScriptFreeCache"))) {
+        trace("richedit: group zoom: riched20 does not take ScriptShape/ScriptPlace from gdi32, not installed\n");
+        return;
+    }
+    G_zoom.img = (BYTE *)gdi;
+    G_zoom.img_size = ((IMAGE_NT_HEADERS *)((BYTE *)gdi + ((IMAGE_DOS_HEADER *)gdi)->e_lfanew))->OptionalHeader.SizeOfImage;
+    rx_add(&G_zoom, shape, (void *)h_shape);
+    rx_add(&G_zoom, place, (void *)h_place);
+    rx_group_install(&G_zoom);
+}
+
 /* ---- self-check: how this Wine lays out its objects, on the first document CreateTextServices gave ---- */
 
 static BOOL rx_self_check(IUnknown *unk, void *ts, const char **why)
@@ -1096,4 +1174,5 @@ void richedit_on_load(HMODULE riched20, const WCHAR *full_path)
     }
     FlushInstructionCache(GetCurrentProcess(), thunk, 16);
     trace("richedit: CreateTextServices hooked (%ls)\n", full_path);
+    add_zoom(base);   /* needs no self-check: it reads no Wine object */
 }
