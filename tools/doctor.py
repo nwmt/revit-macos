@@ -138,6 +138,52 @@ def _richedit(p, y):
                    "a second MsftEdit.dll next to Revit.exe fails to load")]
 
 
+# 2020 and 2027 bottles installed before their profiles moved to Wine's own RichEdit (rvtfix fix 18) still have
+# Microsoft's; the profile no longer names those files, so their checks come from here
+LEGACY_RICHEDIT = {2020: ["riched20", "usp10", "msls31"], 2027: ["msftedit", "riched20", "usp10", "msls31"]}
+WINE_TEXT_DLLS = ["riched20", "riched32", "msftedit", "usp10", "msls31", "msls31_ms"]   # scripts/lib/versions.sh
+MS_TEXT_STEPS, WINE_TEXT_STEPS = ("richedit", "tlbpin"), ("wineriched",)
+
+
+def text_mode(f, b):
+    """How the bottle's text runs, for a year whose profile has no RICHEDIT: "wine" or "microsoft", from what the
+    newest install asked for (richedit or wineriched), else from its files (any text DLL that is not Wine's:
+    microsoft). None for a year whose profile still has Microsoft's RichEdit, or a bottle not looked at."""
+    if f["profile"].get("RICHEDIT") or "winetext" not in b:
+        return None
+    last = next((r for r in reversed(b.get("records") or []) if r.get("kind") == "install"), None)
+    req = (last or {}).get("requested") or []
+    if any(s in req for s in WINE_TEXT_STEPS):
+        return "wine"
+    if any(s in req for s in MS_TEXT_STEPS):
+        return "microsoft"
+    return "microsoft" if b["winetext"] else "wine"
+
+
+def mode_profile(f, b):
+    """The profile the bottle was made by: a Microsoft-text bottle of a Wine-text year gets the year's old RichEdit
+    files and steps back (richedit and tlbpin where wineriched is)."""
+    p = f["profile"]
+    if text_mode(f, b) != "microsoft" or f["year"] not in LEGACY_RICHEDIT:
+        return p
+    steps = []
+    for s in p.get("STEPS") or []:
+        steps += list(MS_TEXT_STEPS) if s in WINE_TEXT_STEPS else [s]
+    return dict(p, RICHEDIT=LEGACY_RICHEDIT[f["year"]], STEPS=steps)
+
+
+def winetext_check(f, b):
+    """fixes.wineriched, for a bottle on Wine's own RichEdit, whatever the steps did: every text DLL must be Wine's."""
+    if text_mode(f, b) != "wine":
+        return []
+    bad = b.get("winetext") or []
+    if not bad:
+        return [Check("fixes.wineriched", "ok", "text runs on Wine's own RichEdit: no other text DLL in the bottle")]
+    where = ", ".join(f"{n}.dll ({w})" for n, w in bad)
+    return [Check("fixes.wineriched", "fail", f"text in views fails: text DLLs that are not Wine's: {where}",
+                  detail=where, fix=rebuild(f), doc=DOC["start-over"])]
+
+
 def _enscape(p, y):
     out = [("shim", "vkshim", "system32", f"{S32}/vulkan-1.dll")]
     if str(p.get("ENSCAPE")) == "4":
@@ -182,6 +228,7 @@ FIXES = {
                      lambda p, y: [("pemark", "d3d9", "system32", f"{S32}/d3d9.dll"),
                                    ("pemark", "d3d9", "revit", f"{rd(y)}/d3d9.dll")]),
     "richedit": _fix("text in views and dialogs fails", _richedit),
+    "wineriched": _fix("text in views fails: Microsoft's RichEdit files in a Wine-text bottle"),
     "tlbpin": _fix("views with text are created 2–3× slower",
                    lambda p, y: [("shim", "tlbpin", "system32", f"{S32}/msls31.dll"),
                                  ("shim", "tlbpin", "revit", f"{rd(y)}/msls31.dll"),
@@ -227,7 +274,6 @@ FIXES = {
     "enscape-off": _fix("Enscape does not load", why="it only moves Enscape's manifest"),
     "enscape-on": _fix("Enscape loads again", why="it only moves Enscape's manifest"),
     "pythonmcp": _fix("an AI assistant does not reach Revit 2020 (docs/mcp.md)", why="the mcp group checks its files"),
-    "wineriched": _fix("text in views fails: Microsoft's RichEdit files in a Wine-text bottle"),
     "revitmcp": _fix("an AI assistant does not reach Revit (docs/mcp.md)", why="the mcp group checks its files"),
     "revitmcp_experimental": _fix("an AI assistant does not reach Revit (docs/mcp.md)",
                                   why="the mcp group checks its files"),
@@ -956,8 +1002,13 @@ def collect_bottle(ctx):
     b["records"] = runlog.records(p)
     b["summary"] = install_summary(ctx.data, ctx.bottle)
     b["expected"], b["expected_from"] = expected_build(ctx, b["records"])
+    if not ctx.profile.get("RICHEDIT"):   # a Wine-text year: what of its text DLLs is not Wine's (both modes need it)
+        b["winetext"] = bottleread.wine_text_problems(p, os.path.join(p, rd(y)),
+                                                      ctx.profile.get("WINE_TEXT_DLLS") or WINE_TEXT_DLLS)
     b["files"], b["globs"], b["shims"] = {}, {}, {}
-    for _, sp in specs(ctx.profile, y, list(FIXES)):
+    prof = dict(ctx.profile, RICHEDIT=LEGACY_RICHEDIT[y]) if not ctx.profile.get("RICHEDIT") and y in LEGACY_RICHEDIT \
+        else ctx.profile   # the files of either mode: the checks pick by mode
+    for _, sp in specs(prof, y, list(FIXES)):
         if sp[0] in ("shim", "pemark", "present"):
             rel = spec_place(sp)[1]
             b["files"][rel] = file_info(os.path.join(p, rel))
@@ -1298,8 +1349,14 @@ def install_checks(f, b):
         out.append(Check("install.last", "info", "no record of how this bottle was installed",
                          detail="made before this project kept a run record, and its install log is gone", show=False))
     ran = ran_steps(b)
-    steps = [s for s in f["profile"].get("STEPS") or []]
-    if ran is not None:
+    steps = [s for s in mode_profile(f, b).get("STEPS") or []]
+    mixed = ran is not None and text_mode(f, b) is not None and any(s in ran for s in MS_TEXT_STEPS) \
+        and any(s in ran for s in WINE_TEXT_STEPS)
+    if mixed:
+        out.append(Check("install.steps", "fail", "this bottle has both Microsoft's RichEdit steps and Wine's: text in "
+                         "views may fail", detail="steps: " + " ".join(s for s in MS_TEXT_STEPS + WINE_TEXT_STEPS if s in ran),
+                         fix=rebuild(f), doc=DOC["start-over"]))
+    elif ran is not None:
         miss = [s for s in steps if s not in ran and s not in NOT_REBUILD_STEPS]
         if miss:
             out.append(Check("install.steps", "warn", f"this bottle lacks fixes this project has now ({len(miss)}): " +
@@ -1452,14 +1509,15 @@ def runtime_check(f, b, step, kind):
 def fixes_checks(f, b):
     """The static checks of the profile's steps and of the steps that ran here (add-ins); a step the records show was
     never run is left to install.steps."""
-    steps = list(f["profile"].get("STEPS") or [])
+    prof = mode_profile(f, b)
+    steps = list(prof.get("STEPS") or [])
     ran = ran_steps(b)
     if ran is not None:
         steps = [s for s in steps if s in ran] + sorted(s for s in ran if s in FIXES and s not in steps)
     # one check per file, where the first step names it, with the strongest spec any step gives (richedit puts
     # msls31.dll in place, tlbpin replaces it with our shim: the shim's comparison is the one that tells)
     best, order = {}, []
-    for step, sp in specs(f["profile"], f["year"], steps):
+    for step, sp in specs(prof, f["year"], steps):
         key = spec_place(sp)[1] if len(sp) > 1 else sp[0]
         if key not in best:
             order.append(key)
@@ -1973,6 +2031,7 @@ def bottle_checks(f):
                          "Documents in the bottle is not linked to your Mac: files in it are deleted with the bottle"))
     out += app_checks(f, b)
     out += install_checks(f, b) + since_install(f, b)
+    out += winetext_check(f, b)   # also without Revit.exe: an install stopped before the check leaves the files to see
     if b.get("revit_exe"):
         out += fixes_checks(f, b) + settings_checks(f, b) + steel_checks(f, b) + extras_checks(f, b) + network_checks(f, b) + theme_checks(f, b) + gdrive_checks(f, b) + wineserver_checks(f, b) + addin_checks(f) + pyrevit_config_checks(f, b) + mcp_checks(f, b) + pyrevit_agent_checks(f, b) + pymcp_checks(f, b)
     return out + logs_checks(f, b)

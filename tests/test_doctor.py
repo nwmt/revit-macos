@@ -1730,5 +1730,114 @@ class Contract(unittest.TestCase):
         self.assertNotIn("must not be printed", out.getvalue())
 
 
+WT_DLLS = ["riched20", "riched32", "msftedit", "usp10", "msls31", "msls31_ms"]
+
+
+class WineText(Sandbox):
+    """2020 and 2027 run text on Wine's own RichEdit; bottles installed before that still have Microsoft's."""
+    year, name = 2020, "rvt2020-a"
+    profile = dict(PROFILE, YEAR=2020, STEPS=["ncryptshim", "rvtfix", "wineriched", "warpshim"], RICHEDIT=[],
+                   WINE_TEXT_DLLS=WT_DLLS)
+    MS = ["ncryptshim", "richedit", "tlbpin", "rvtfix", "warpshim"]
+
+    def ms_files(self, legacy=("riched20", "usp10", "msls31")):
+        for d in legacy:
+            self.write(os.path.join(self.b, dr.S32, d + ".dll"), "ms " + d)
+            if d != "msftedit":
+                self.write(os.path.join(self.b, dr.rd(self.year), d + ".dll"), "ms " + d)
+
+    def ids(self):
+        return self.by_id(self.checks())
+
+    def test_text_mode_microsoft_with_record(self):
+        self.records_clear()
+        self.ms_files()
+        self.record(requested=self.MS)
+        ids = self.ids()
+        self.assertEqual(dr.text_mode(self.facts, self.facts["b"]), "microsoft")
+        self.assertEqual(ids["install.steps"].status, "ok")
+        self.assertEqual(ids["fixes.richedit.system32.riched20.dll"].status, "ok")
+        self.assertNotIn("fixes.wineriched", ids)
+
+    def test_text_mode_microsoft_without_record(self):
+        self.records_clear()
+        self.ms_files()
+        ids = self.ids()
+        self.assertEqual(dr.text_mode(self.facts, self.facts["b"]), "microsoft")
+        self.assertEqual(ids["fixes.richedit.revit.usp10.dll"].status, "ok")
+        self.assertNotIn("fixes.wineriched", ids)
+
+    def test_text_mode_wine_clean(self):
+        ids = self.ids()
+        self.assertEqual(dr.text_mode(self.facts, self.facts["b"]), "wine")
+        self.assertEqual(ids["fixes.wineriched"].status, "ok")
+        self.assertEqual(ids["install.steps"].status, "ok")
+        self.assertFalse([i for i in ids if i.startswith("fixes.richedit.") and ids[i].status != "ok"])
+
+    def test_text_mode_mixed(self):
+        self.record(kind="steps", requested=["richedit", "tlbpin"])
+        c = self.ids()["install.steps"]
+        self.assertEqual(c.status, "fail")
+        self.assertIn("richedit", c.detail)
+        self.assertIn("wineriched", c.detail)
+        self.assertIn("rebuild", c.fix)
+
+    def test_install_then_addins_keeps_mode(self):
+        self.record(kind="addins", requested=["revitlookup"])
+        self.assertEqual(dr.text_mode(self.ids() and self.facts, self.facts["b"]), "wine")
+        self.records_clear()
+        self.ms_files()
+        self.record(requested=self.MS)
+        self.record(kind="addins", requested=["revitlookup"])
+        ids = self.ids()
+        self.assertEqual(dr.text_mode(self.facts, self.facts["b"]), "microsoft")
+        self.assertEqual(ids["install.steps"].status, "ok")
+
+    def test_install_then_set_keeps_mode(self):
+        self.records_clear()
+        self.ms_files()
+        self.record(requested=self.MS)
+        self.record(kind="set", requested=["theme"])
+        ids = self.ids()
+        self.assertEqual(dr.text_mode(self.facts, self.facts["b"]), "microsoft")
+        self.assertEqual(ids["install.steps"].status, "ok")
+
+    def test_interrupted_before_wineriched_with_foreign_dll(self):
+        self.records_clear()
+        self.record(result="partial", requested=self.profile["STEPS"], done=["ncryptshim", "rvtfix"],
+                    failed=["warpshim"])
+        os.remove(os.path.join(self.b, dr.rd(self.year), "Revit.exe"))
+        self.write(os.path.join(self.b, dr.S32, "riched20.dll"), "ms riched20")
+        c = self.ids()["fixes.wineriched"]
+        self.assertEqual(c.status, "fail")
+        self.assertIn("riched20.dll (system32", c.title)
+
+    def test_wildcard_override_flagged(self):
+        self.write(os.path.join(self.b, "user.reg"), "WINE REGISTRY Version 2\n\n"
+                   "[Software\\\\Wine\\\\DllOverrides] 1\n\"*msls31\"=\"native,builtin\"\n\n")
+        c = self.ids()["fixes.wineriched"]
+        self.assertEqual(c.status, "fail")
+        self.assertIn("msls31.dll (DllOverrides)", c.title)
+
+    def test_microsoft_bottle_2027_not_told_wineriched_missing(self):
+        self.year, self.name = 2027, "rvt2027-a"
+        self.profile = dict(self.profile, YEAR=2027)
+        self.b = os.path.join(self.bottles, self.name)
+        self.make_bottle()
+        self.records_clear()
+        self.ms_files(("msftedit", "riched20", "usp10", "msls31"))
+        self.record(requested=self.MS)
+        ids = self.ids()
+        self.assertEqual(ids["install.steps"].status, "ok", ids["install.steps"].detail)
+        self.assertNotIn("wineriched", ids["install.steps"].detail or "")
+        self.assertEqual(ids["fixes.richedit.system32.msftedit.dll"].status, "ok")
+        self.assertNotIn("fixes.wineriched", ids)
+
+    def test_wine_bottle_told_nothing_of_richedit(self):
+        ids = self.ids()
+        self.assertNotIn("richedit", ids["install.steps"].detail or "")
+        self.assertNotIn("tlbpin", ids["install.steps"].detail or "")
+
+
 if __name__ == "__main__":
     unittest.main()

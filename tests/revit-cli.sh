@@ -593,6 +593,11 @@ check "doctor --all: exit 1 exactly with a ✗" rc_says
 run "" doctor 2025;                  check "doctor: problems only" eval '! grep -qF "  ✓ Revit.exe is in the bottle" <<<"$OUT"'
 run "" doctor;                       check "doctor: no wine, wineserver or cxbottle" no_wine_calls
 check "doctor writes nothing (no file newer than before it ran)" eval '[ -z "$(find "$H" "$R" -newer "$T/stamp" 2>/dev/null)" ]'
+reset; fake_wine; bottle rvt2020-a 2020 2020; revit_exe rvt2020-a 2020; mkdir -p "$BOTTLES/rvt2020-a/revit-macos"
+printf 'MZ not Wine' > "$BOTTLES/rvt2020-a/drive_c/Program Files/Autodesk/Revit 2020/riched20.dll"
+printf '{"kind":"install","year":2020,"requested":["rvtfix","wineriched"],"done":["rvtfix"],"skipped":[],"failed":[],"result":"ok"}\n' \
+  > "$BOTTLES/rvt2020-a/revit-macos/runs.ndjson"
+run "" doctor 2020;                  expect "doctor: Microsoft's RichEdit in a Wine-text 2020 bottle is a ✗" 1 "riched20.dll (Revit folder)"
 reset; fake_wine; bottle rvt2025-a 2025 2025; revit_exe rvt2025-a 2025; fake_lock "install.sh 2025 rvt2025-a"
 run "" doctor 2025;                  check "doctor while another task holds the lock: it runs and names the task" \
   eval 'grep -qxF "  · another task is running: install.sh 2025 rvt2025-a" <<<"$OUT" && ! grep -q "Wait until it finishes" <<<"$OUT"'
