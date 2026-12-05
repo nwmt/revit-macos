@@ -146,7 +146,16 @@
  *    CreateTextServices export; at the first document, check how Wine lays out its objects (self-check) and put our
  *    methods into its method tables, group by group. Text that Revit zooms (2x on Retina) kept its old widths: Wine keeps
  *    a style's Uniscribe cache across EM_SETZOOM; riched20's gdi32 ScriptShape/ScriptPlace imports free a cache whose
- *    height no longer matches the font in the DC, nothing is written to the document. Nothing if riched20 was loaded
+ *    height no longer matches the font in the DC, nothing is written to the document. Lists and indented notes lost their
+ *    numbers: ITextPara answers from the paragraph's PARAFORMAT2. Revit saves in the model the RTF RichEdit streams out,
+ *    and Wine's writer swaps the indents, cuts the size and adds line spacing: for Revit's own documents the output is
+ *    rewritten (ITextServices::TxSendMessage), after a check that Wine still writes it so. Text sat low and was cut:
+ *    GetPoint answers the baseline for TA_BASELINE. A line broke one word early when the right margin fell on a space:
+ *    riched20's ScriptXtoCP import answers the character after the space, except while a mouse or caret message runs. A zoomed 9.5 pt text was
+ *    2.5% narrower than in a PDF (Wine truncates the font height): EM_SETZOOM gets a ratio that lands on the rounded height,
+ *    EM_GETZOOM answers the asked one. Indented lines of a model moved: Wine neither reads nor writes \deftab, the
+ *    document's tab stop follows it now.
+ *    Nothing if riched20 was loaded
  *    before rvtfix, or is not Wine's. Only in Revit.exe. RVTFIX_RICHEDIT set and empty disables.
  * 19. Cursor position cache (2027 and every year; was in tlbpin): revitmfc polls the mouse during long edits
  *    (GetWindowRect, GetCursorPos, GetAsyncKeyState, PtInRect), about 21 % of "modifying the group by adding a curtain

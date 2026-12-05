@@ -123,7 +123,7 @@ static LRESULT ts_send(void *ts, UINT msg, WPARAM w, LPARAM l)
 
 /* ---- our own documents: ITextServices that came out of the hooked CreateTextServices ---- */
 
-struct rx_own_doc { void *ts; float tab; BOOL tab_set; };
+struct rx_own_doc { void *ts; float tab; BOOL tab_set; int zn, zd, wn, wd; };   /* zoom: asked, given to Wine */
 static SRWLOCK own_lock = SRWLOCK_INIT;
 static struct rx_own_doc *own;
 static LONG nown, maxown;
@@ -133,6 +133,18 @@ static struct rx_own_doc *own_find(void *ts)   /* own_lock held */
     LONG i;
     for (i = 0; i < nown; i++) if (own[i].ts == ts) return &own[i];
     return NULL;
+}
+
+/* list levels (ITextPara::SetListLevelIndex): PARAFORMAT2 has no field for them, and Revit reads them back only within
+ * one layout pass. Kept by document and paragraph start, with the story length: a text that changed since says 0. */
+struct rx_level { void *ts; LONG cp, len, level; };
+static struct rx_level *levels;
+static LONG nlevels, maxlevels;
+
+static void rx_levels_drop(void *ts)   /* own_lock held exclusive */
+{
+    LONG i = 0;
+    while (i < nlevels) if (levels[i].ts == ts) levels[i] = levels[--nlevels]; else i++;
 }
 
 /* a new document, maybe at the address of one that is gone: its record starts over */
@@ -148,7 +160,8 @@ static void rx_own(void *ts)
         }
         if (nown < maxown) d = &own[nown++];
     }
-    if (d) { d->ts = ts; d->tab = 36.0f; d->tab_set = FALSE; }
+    if (d) { memset(d, 0, sizeof(*d)); d->ts = ts; d->tab = 36.0f; }
+    rx_levels_drop(ts);
     ReleaseSRWLockExclusive(&own_lock);
 }
 
@@ -532,6 +545,48 @@ static HRESULT WINAPI h_findtext(ITextRange *r, BSTR what, LONG count, LONG flag
     return S_OK;
 }
 
+/* the metrics of the range's font at the screen's dpi and the zoom (the height Wine lays the line out with) */
+static BOOL range_metrics(ITextRange *r, void *ts, TEXTMETRICW *tm)
+{
+    ITextFont *f = NULL;
+    float sz = 0;
+    BSTR fn = NULL;
+    LONG bold = 0, italic = 0;
+    LRESULT zn = 0, zd = 0;
+    int num, den;
+    BOOL ok = FALSE;
+    if (SUCCEEDED(ITextRange_GetFont(r, &f)) && f) {
+        ITextFont_GetSize(f, &sz); ITextFont_GetName(f, &fn); ITextFont_GetBold(f, &bold); ITextFont_GetItalic(f, &italic);
+        ITextFont_Release(f);
+    }
+    ts_send(ts, EM_GETZOOM, (WPARAM)&zn, (LPARAM)&zd);
+    num = (int)zn; den = (int)zd;
+    if (num <= 0 || den <= 0) num = den = 1;
+    if (sz > 0 && sz < 2000) {
+        HDC dc = GetDC(NULL);
+        int px = MulDiv((int)(sz * 20 + 0.5f), GetDeviceCaps(dc, LOGPIXELSY) * num, 1440 * den);
+        HFONT hf = CreateFontW(-px, 0, 0, 0, bold == tomTrue ? FW_BOLD : FW_NORMAL, italic == tomTrue, 0, 0,
+                               DEFAULT_CHARSET, 0, 0, 0, 0, fn ? fn : L"Arial");
+        HGDIOBJ old = SelectObject(dc, hf);
+        ok = GetTextMetricsW(dc, tm);
+        SelectObject(dc, old); DeleteObject(hf); ReleaseDC(NULL, dc);
+    }
+    if (fn) SysFreeString(fn);
+    return ok;
+}
+
+static LONG ascent_at(ITextRange *r, void *ts, LONG cp)   /* of the character at cp, 0 if unknown */
+{
+    ITextRange *dup = NULL;
+    TEXTMETRICW tm;
+    LONG a = 0;
+    if (FAILED(ITextRange_GetDuplicate(r, &dup)) || !dup) return 0;
+    range_set(dup, cp, cp + 1);
+    if (range_metrics(dup, ts, &tm)) a = tm.tmAscent;
+    ITextRange_Release(dup);
+    return a;
+}
+
 /* GetPoint: where the text of the range is, from EM_POSFROMCHAR. Revit stretches its text bitmap into this */
 static HRESULT point_emul(ITextRange *r, LONG type, LONG *x, LONG *y)
 {
@@ -549,33 +604,17 @@ static HRESULT point_emul(ITextRange *r, LONG type, LONG *x, LONG *y)
             if (pr.x > pt.x) pt.x = pr.x;
         }
     }
-    if (type & (TA_BOTTOM | TA_BASELINE)) {   /* bottom (baseline taken as bottom): top of the next line, else a line height */
+    /* TA_BASELINE includes the TA_BOTTOM bit: asked first. Revit puts each line there */
+    if ((type & TA_BASELINE) == TA_BASELINE && (h = ascent_at(r, ts, (type & tomStart) || e == s ? pos : e - 1)) > 0)
+        pt.y += h;
+    else if (type & (TA_BOTTOM | TA_BASELINE)) {   /* the line's bottom: top of the next line, else a line height */
+        h = 0;
         line = line_of(ts, pos);
         if ((next = line_start(ts, line + 1)) > 0) { ts_send(ts, EM_POSFROMCHAR, (WPARAM)&nx, next); h = nx.y - pt.y; }
         if (h <= 0 && line > 0) { POINTL pv = {0, 0}; ts_send(ts, EM_POSFROMCHAR, (WPARAM)&pv, line_start(ts, line - 1)); h = pt.y - pv.y; }
-        if (h <= 0) {   /* one line: the height Wine gives this font, in twips scaled by dpi and zoom */
-            ITextFont *f = NULL;
-            float sz = 0;
-            BSTR fn = NULL;
-            LONG bold = 0;
-            LRESULT zn = 0, zd = 0;
-            int num, den;
-            if (SUCCEEDED(ITextRange_GetFont(r, &f)) && f) {
-                ITextFont_GetSize(f, &sz); ITextFont_GetName(f, &fn); ITextFont_GetBold(f, &bold); ITextFont_Release(f);
-            }
-            ts_send(ts, EM_GETZOOM, (WPARAM)&zn, (LPARAM)&zd);
-            num = (int)zn; den = (int)zd;
-            if (num <= 0 || den <= 0) num = den = 1;
-            if (sz > 0 && sz < 2000) {
-                HDC dc = GetDC(NULL);
-                TEXTMETRICW tm;
-                int px = MulDiv((int)(sz * 20 + 0.5f), GetDeviceCaps(dc, LOGPIXELSY) * num, 1440 * den);
-                HFONT hf = CreateFontW(-px, 0, 0, 0, bold ? FW_BOLD : FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, fn ? fn : L"Arial");
-                HGDIOBJ old = SelectObject(dc, hf);
-                if (GetTextMetricsW(dc, &tm)) h = tm.tmHeight;
-                SelectObject(dc, old); DeleteObject(hf); ReleaseDC(NULL, dc);
-            }
-            if (fn) SysFreeString(fn);
+        if (h <= 0) {   /* one line: the height of this font */
+            TEXTMETRICW tm;
+            if (range_metrics(r, ts, &tm)) h = tm.tmHeight;
         }
         pt.y += h > 0 ? h : 16;
     }
@@ -609,9 +648,110 @@ static HRESULT WINAPI h_new(ITextDocument *d)   /* an empty story */
 
 /* ---- simplified answers, only for our own documents ---- */
 
-/* ITextPara: Wine's stubs answer E_NOTIMPL; for our documents, S_OK with a neutral value (tomListNone, 0) */
+/* ITextPara: Wine's stubs answer E_NOTIMPL. For our documents, indents, lists, alignment and spacing are read from and
+ * written to the paragraph's PARAFORMAT2 (Revit lays lists and indented notes out from them); the rest: S_OK with 0. */
 static struct rx_group G_para = {"ITextPara"};
 static BOOL para_ours(ITextPara *p) { return rx_owned(rx_ts_of_para(p)); }
+
+/* No message formats a range, so its paragraphs are selected for a moment: the host is not told (event mask 0), and an
+ * empty selection gets its typing format back (Wine drops it when the selection moves). */
+struct rx_sel { void *ts; ITextRange *r; LRESULT mask; CHARRANGE old; CHARFORMAT2W typing; BOOL empty; };
+
+static BOOL sel_begin(ITextPara *p, struct rx_sel *c)
+{
+    CHARRANGE at;
+    memset(c, 0, sizeof(*c));
+    if (!(c->r = rx_range_of(p, vt_para, para_off)) || !(c->ts = rx_ts_of(c->r)) || !range_se(c->r, &at.cpMin, &at.cpMax))
+        return FALSE;
+    c->mask = ts_send(c->ts, EM_SETEVENTMASK, 0, 0);
+    ts_send(c->ts, EM_EXGETSEL, 0, (LPARAM)&c->old);
+    c->empty = c->old.cpMin == c->old.cpMax;
+    if (c->empty) { c->typing.cbSize = sizeof(c->typing); ts_send(c->ts, EM_GETCHARFORMAT, SCF_SELECTION, (LPARAM)&c->typing); }
+    ts_send(c->ts, EM_EXSETSEL, 0, (LPARAM)&at);
+    return TRUE;
+}
+
+static void sel_end(struct rx_sel *c)
+{
+    ts_send(c->ts, EM_EXSETSEL, 0, (LPARAM)&c->old);
+    if (c->empty) ts_send(c->ts, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&c->typing);
+    if (c->mask != -1) ts_send(c->ts, EM_SETEVENTMASK, 0, c->mask);
+}
+
+static BOOL para_read(ITextPara *p, PARAFORMAT2 *pf)
+{
+    struct rx_sel c;
+    if (!sel_begin(p, &c)) return FALSE;
+    memset(pf, 0, sizeof(*pf));
+    pf->cbSize = sizeof(*pf);
+    ts_send(c.ts, EM_GETPARAFORMAT, 0, (LPARAM)pf);
+    sel_end(&c);
+    return TRUE;
+}
+
+static BOOL para_same(const PARAFORMAT2 *a, const PARAFORMAT2 *b, DWORD mask)
+{
+    if ((a->dwMask & mask) != mask) return FALSE;   /* mixed over the range */
+    if ((mask & PFM_STARTINDENT) && a->dxStartIndent != b->dxStartIndent) return FALSE;
+    if ((mask & PFM_OFFSET) && a->dxOffset != b->dxOffset) return FALSE;
+    if ((mask & PFM_RIGHTINDENT) && a->dxRightIndent != b->dxRightIndent) return FALSE;
+    if ((mask & PFM_ALIGNMENT) && a->wAlignment != b->wAlignment) return FALSE;
+    if ((mask & PFM_NUMBERING) && a->wNumbering != b->wNumbering) return FALSE;
+    if ((mask & PFM_NUMBERINGSTYLE) && a->wNumberingStyle != b->wNumberingStyle) return FALSE;
+    if ((mask & PFM_NUMBERINGSTART) && a->wNumberingStart != b->wNumberingStart) return FALSE;
+    if ((mask & PFM_NUMBERINGTAB) && a->wNumberingTab != b->wNumberingTab) return FALSE;
+    if ((mask & PFM_SPACEBEFORE) && a->dySpaceBefore != b->dySpaceBefore) return FALSE;
+    if ((mask & PFM_SPACEAFTER) && a->dySpaceAfter != b->dySpaceAfter) return FALSE;
+    if ((mask & PFM_TABSTOPS) && (a->cTabCount != b->cTabCount ||
+        (a->cTabCount > 0 && memcmp(a->rgxTabs, b->rgxTabs, a->cTabCount * sizeof(LONG))))) return FALSE;
+    return TRUE;
+}
+
+/* only the fields of mask; a value the paragraphs already have is not written (in Wine even that drops the redo) */
+static HRESULT para_write(ITextPara *p, PARAFORMAT2 *want, DWORD mask)
+{
+    struct rx_sel c;
+    PARAFORMAT2 now;
+    LRESULT ok = 1;
+    if (!sel_begin(p, &c)) return E_FAIL;
+    memset(&now, 0, sizeof(now));
+    now.cbSize = sizeof(now);
+    ts_send(c.ts, EM_GETPARAFORMAT, 0, (LPARAM)&now);
+    if (!para_same(&now, want, mask)) {
+        want->cbSize = sizeof(*want);
+        want->dwMask = mask;
+        ok = ts_send(c.ts, EM_SETPARAFORMAT, 0, (LPARAM)want);
+    }
+    sel_end(&c);
+    return ok > 0 ? S_OK : E_FAIL;
+}
+
+static LONG twips(float pt) { return (LONG)(pt * 20.0f + (pt < 0 ? -0.5f : 0.5f)); }
+static LONG tom_align(WORD a) { return a == PFA_CENTER ? 1 : a == PFA_RIGHT ? 2 : a == PFA_JUSTIFY ? 3 : 0; }
+static BOOL undefined_f(float v) { return v == (float)tomUndefined; }
+
+/* getters: read once, answer tomUndefined where the paragraphs differ */
+#define PREAD(n, T, mask, value) static HRESULT WINAPI hp_##n(ITextPara *p, T *v) { \
+        HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *, T *))G_para.orig[P_##n])(p, v); \
+        PARAFORMAT2 pf; \
+        if (!G_para.on || hr != E_NOTIMPL || !v || !para_ours(p) || !para_read(p, &pf)) return hr; \
+        *v = (pf.dwMask & (mask)) == (DWORD)(mask) ? (T)(value) : (T)tomUndefined; \
+        return S_OK; }
+#define PWRITE(n, T, mask, assign) static HRESULT WINAPI hp_##n(ITextPara *p, T v) { \
+        HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *, T))G_para.orig[P_##n])(p, v); \
+        PARAFORMAT2 pf; \
+        if (!G_para.on || hr != E_NOTIMPL || !para_ours(p)) return hr; \
+        if (v == (T)tomUndefined) return S_OK; \
+        memset(&pf, 0, sizeof(pf)); \
+        assign; \
+        return para_write(p, &pf, mask); }
+/* the rest: S_OK and a neutral value */
+#define PGET(n, T) static HRESULT WINAPI hp_##n(ITextPara *p, T *v) { \
+        HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *, T *))G_para.orig[P_##n])(p, v); \
+        if (G_para.on && hr == E_NOTIMPL && v && para_ours(p)) { *v = 0; return S_OK; } return hr; }
+#define PSET(n, T) static HRESULT WINAPI hp_##n(ITextPara *p, T v) { \
+        HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *, T))G_para.orig[P_##n])(p, v); \
+        return G_para.on && hr == E_NOTIMPL && para_ours(p) ? S_OK : hr; }
 enum { P_GetListType, P_GetListLevelIndex, P_GetAlignment, P_GetHyphenation, P_GetKeepTogether, P_GetKeepWithNext,
        P_GetLineSpacingRule, P_GetListAlignment, P_GetListStart, P_GetNoLineNumber, P_GetPageBreakBefore,
        P_GetWidowControl, P_GetTabCount, P_GetFirstLineIndent, P_GetLeftIndent, P_GetLineSpacing, P_GetListTab,
@@ -619,25 +759,97 @@ enum { P_GetListType, P_GetListLevelIndex, P_GetAlignment, P_GetHyphenation, P_G
        P_SetKeepWithNext, P_SetListAlignment, P_SetListLevelIndex, P_SetListStart, P_SetListType, P_SetNoLineNumber,
        P_SetPageBreakBefore, P_SetWidowControl, P_SetListTab, P_SetRightIndent, P_SetSpaceBefore, P_SetSpaceAfter,
        P_SetIndents, P_SetLineSpacing, P_ClearAllTabs, P_AddTab, P_DeleteTab, P_COUNT };
-#define PGET(n, T) static HRESULT WINAPI hp_##n(ITextPara *p, T *v) { \
-        HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *, T *))G_para.orig[P_##n])(p, v); \
-        if (G_para.on && hr == E_NOTIMPL && v && para_ours(p)) { *v = 0; return S_OK; } return hr; }
-#define PSET(n, T) static HRESULT WINAPI hp_##n(ITextPara *p, T v) { \
-        HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *, T))G_para.orig[P_##n])(p, v); \
-        return G_para.on && hr == E_NOTIMPL && para_ours(p) ? S_OK : hr; }
-PGET(GetListType, LONG) PGET(GetListLevelIndex, LONG) PGET(GetAlignment, LONG) PGET(GetHyphenation, LONG)
-PGET(GetKeepTogether, LONG) PGET(GetKeepWithNext, LONG) PGET(GetLineSpacingRule, LONG) PGET(GetListAlignment, LONG)
-PGET(GetListStart, LONG) PGET(GetNoLineNumber, LONG) PGET(GetPageBreakBefore, LONG) PGET(GetWidowControl, LONG)
-PGET(GetTabCount, LONG) PGET(GetFirstLineIndent, float) PGET(GetLeftIndent, float) PGET(GetLineSpacing, float)
-PGET(GetListTab, float) PGET(GetRightIndent, float) PGET(GetSpaceBefore, float) PGET(GetSpaceAfter, float)
-PSET(SetAlignment, LONG) PSET(SetHyphenation, LONG) PSET(SetKeepTogether, LONG) PSET(SetKeepWithNext, LONG)
-PSET(SetListAlignment, LONG) PSET(SetListLevelIndex, LONG) PSET(SetListStart, LONG) PSET(SetListType, LONG)
-PSET(SetNoLineNumber, LONG) PSET(SetPageBreakBefore, LONG) PSET(SetWidowControl, LONG) PSET(SetListTab, float)
-PSET(SetRightIndent, float) PSET(SetSpaceBefore, float) PSET(SetSpaceAfter, float) PSET(DeleteTab, float)
-static HRESULT WINAPI hp_SetIndents(ITextPara *p, float a, float b, float c)
+
+/* TOM list types: the low word is wNumbering, 0x10000/0x20000/0x30000 are PFNS_PARENS/PERIOD/PLAIN */
+PREAD(GetListType, LONG, PFM_NUMBERING | PFM_NUMBERINGSTYLE, pf.wNumbering ? pf.wNumbering | ((pf.wNumberingStyle & 0xf00) << 8) : 0)
+PREAD(GetListStart, LONG, PFM_NUMBERINGSTART, pf.wNumberingStart)
+PREAD(GetListTab, float, PFM_NUMBERINGTAB, pf.wNumberingTab / 20.0f)
+PREAD(GetAlignment, LONG, PFM_ALIGNMENT, tom_align(pf.wAlignment))
+PREAD(GetLeftIndent, float, PFM_STARTINDENT | PFM_OFFSET, (pf.dxStartIndent + pf.dxOffset) / 20.0f)
+PREAD(GetFirstLineIndent, float, PFM_OFFSET, -pf.dxOffset / 20.0f)
+PREAD(GetRightIndent, float, PFM_RIGHTINDENT, pf.dxRightIndent / 20.0f)
+PREAD(GetSpaceBefore, float, PFM_SPACEBEFORE, pf.dySpaceBefore / 20.0f)
+PREAD(GetSpaceAfter, float, PFM_SPACEAFTER, pf.dySpaceAfter / 20.0f)
+PWRITE(SetListType, LONG, PFM_NUMBERING | PFM_NUMBERINGSTYLE,
+       (pf.wNumbering = (WORD)(v & 0xffff), pf.wNumberingStyle = (WORD)((v >> 8) & 0xf00)))
+PWRITE(SetListStart, LONG, PFM_NUMBERINGSTART, pf.wNumberingStart = (WORD)v)
+PWRITE(SetListTab, float, PFM_NUMBERINGTAB, pf.wNumberingTab = (WORD)twips(v))
+PWRITE(SetAlignment, LONG, PFM_ALIGNMENT,
+       pf.wAlignment = v == 1 ? PFA_CENTER : v == 2 ? PFA_RIGHT : v == 3 ? PFA_JUSTIFY : PFA_LEFT)
+PWRITE(SetRightIndent, float, PFM_RIGHTINDENT, pf.dxRightIndent = twips(v))
+PWRITE(SetSpaceBefore, float, PFM_SPACEBEFORE, pf.dySpaceBefore = twips(v))
+PWRITE(SetSpaceAfter, float, PFM_SPACEAFTER, pf.dySpaceAfter = twips(v))
+
+PGET(GetHyphenation, LONG) PGET(GetKeepTogether, LONG) PGET(GetKeepWithNext, LONG) PGET(GetLineSpacingRule, LONG)
+PGET(GetListAlignment, LONG) PGET(GetNoLineNumber, LONG) PGET(GetPageBreakBefore, LONG) PGET(GetWidowControl, LONG)
+PGET(GetTabCount, LONG) PGET(GetLineSpacing, float)
+PSET(SetHyphenation, LONG) PSET(SetKeepTogether, LONG) PSET(SetKeepWithNext, LONG) PSET(SetListAlignment, LONG)
+PSET(SetNoLineNumber, LONG) PSET(SetPageBreakBefore, LONG) PSET(SetWidowControl, LONG) PSET(DeleteTab, float)
+
+static BOOL para_at_start(ITextPara *p, void **ts, LONG *cp, LONG *len)   /* the first paragraph of p's range */
 {
-    HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *, float, float, float))G_para.orig[P_SetIndents])(p, a, b, c);
-    return G_para.on && hr == E_NOTIMPL && para_ours(p) ? S_OK : hr;
+    ITextRange *r = rx_range_of(p, vt_para, para_off);
+    LONG s, e;
+    BSTR t;
+    if (!r || !(*ts = rx_ts_of(r)) || !range_se(r, &s, &e) || !(t = story_text(r, len))) return FALSE;
+    *cp = para_start(t, min(s, *len));
+    SysFreeString(t);
+    return TRUE;
+}
+
+static HRESULT WINAPI hp_GetListLevelIndex(ITextPara *p, LONG *v)
+{
+    HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *, LONG *))G_para.orig[P_GetListLevelIndex])(p, v);
+    void *ts;
+    LONG cp, len, i;
+    if (!G_para.on || hr != E_NOTIMPL || !v || !para_ours(p) || !para_at_start(p, &ts, &cp, &len)) return hr;
+    *v = 0;
+    AcquireSRWLockShared(&own_lock);
+    for (i = 0; i < nlevels; i++)
+        if (levels[i].ts == ts && levels[i].cp == cp && levels[i].len == len) { *v = levels[i].level; break; }
+    ReleaseSRWLockShared(&own_lock);
+    return S_OK;
+}
+
+static HRESULT WINAPI hp_SetListLevelIndex(ITextPara *p, LONG v)
+{
+    HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *, LONG))G_para.orig[P_SetListLevelIndex])(p, v);
+    void *ts;
+    LONG cp, len, i;
+    if (!G_para.on || hr != E_NOTIMPL || !para_ours(p) || !para_at_start(p, &ts, &cp, &len)) return hr;
+    hr = S_OK;
+    AcquireSRWLockExclusive(&own_lock);
+    for (i = 0; i < nlevels; i++) if (levels[i].ts == ts && levels[i].cp == cp) break;
+    if (i == nlevels) {
+        if (nlevels == maxlevels) {
+            LONG n = maxlevels ? maxlevels * 2 : 64;
+            void *q = levels ? HeapReAlloc(GetProcessHeap(), 0, levels, n * sizeof(*levels)) : HeapAlloc(GetProcessHeap(), 0, n * sizeof(*levels));
+            if (q) { levels = q; maxlevels = n; }
+        }
+        if (nlevels < maxlevels) nlevels++; else hr = E_OUTOFMEMORY;
+    }
+    if (hr == S_OK) { levels[i].ts = ts; levels[i].cp = cp; levels[i].len = len; levels[i].level = v; }
+    ReleaseSRWLockExclusive(&own_lock);
+    return hr;
+}
+
+static HRESULT WINAPI hp_SetIndents(ITextPara *p, float first, float left, float right)
+{
+    HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *, float, float, float))G_para.orig[P_SetIndents])(p, first, left, right);
+    PARAFORMAT2 now, pf;
+    DWORD mask;
+    if (!G_para.on || hr != E_NOTIMPL || !para_ours(p) || !para_read(p, &now)) return hr;
+    mask = (undefined_f(first) && undefined_f(left) ? 0 : PFM_STARTINDENT | PFM_OFFSET) |
+           (undefined_f(right) ? 0 : PFM_RIGHTINDENT);
+    if (!mask) return S_OK;
+    if (undefined_f(first)) first = -now.dxOffset / 20.0f;
+    if (undefined_f(left)) left = (now.dxStartIndent + now.dxOffset) / 20.0f;
+    if (undefined_f(right)) right = now.dxRightIndent / 20.0f;
+    memset(&pf, 0, sizeof(pf));
+    pf.dxOffset = -twips(first);
+    pf.dxStartIndent = twips(left) + twips(first);
+    pf.dxRightIndent = twips(right);
+    return para_write(p, &pf, mask);
 }
 static HRESULT WINAPI hp_SetLineSpacing(ITextPara *p, LONG rule, float v)
 {
@@ -647,12 +859,31 @@ static HRESULT WINAPI hp_SetLineSpacing(ITextPara *p, LONG rule, float v)
 static HRESULT WINAPI hp_ClearAllTabs(ITextPara *p)
 {
     HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *))G_para.orig[P_ClearAllTabs])(p);
-    return G_para.on && hr == E_NOTIMPL && para_ours(p) ? S_OK : hr;
+    PARAFORMAT2 pf;
+    if (!G_para.on || hr != E_NOTIMPL || !para_ours(p)) return hr;
+    memset(&pf, 0, sizeof(pf));
+    return para_write(p, &pf, PFM_TABSTOPS);
 }
 static HRESULT WINAPI hp_AddTab(ITextPara *p, float pos, LONG align, LONG leader)
 {
     HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *, float, LONG, LONG))G_para.orig[P_AddTab])(p, pos, align, leader);
-    return G_para.on && hr == E_NOTIMPL && para_ours(p) ? S_OK : hr;
+    PARAFORMAT2 now, pf;
+    LONG x = twips(pos), n, at;
+    if (!G_para.on || hr != E_NOTIMPL || !para_ours(p)) return hr;
+    if (x <= 0 || x > 0xffffff || align < 0 || align > 4 || leader < 0 || leader > 5) return E_INVALIDARG;
+    if (!para_read(p, &now)) return E_FAIL;
+    n = now.cTabCount < 0 ? 0 : now.cTabCount > MAX_TAB_STOPS ? MAX_TAB_STOPS : now.cTabCount;
+    memset(&pf, 0, sizeof(pf));
+    memcpy(pf.rgxTabs, now.rgxTabs, n * sizeof(LONG));
+    for (at = 0; at < n && (pf.rgxTabs[at] & 0xffffff) < x; at++) ;
+    if (at == n || (pf.rgxTabs[at] & 0xffffff) != x) {
+        if (n == MAX_TAB_STOPS) return E_OUTOFMEMORY;
+        memmove(pf.rgxTabs + at + 1, pf.rgxTabs + at, (n - at) * sizeof(LONG));
+        n++;
+    }
+    pf.rgxTabs[at] = x | align << 24 | leader << 28;
+    pf.cTabCount = (SHORT)n;
+    return para_write(p, &pf, PFM_TABSTOPS);
 }
 
 static void add_para(void)
@@ -908,6 +1139,416 @@ static void add_font(void)
 
 static void rx_one(struct rx_group *g, void *slot, void *hook) { rx_add(g, slot, hook); rx_group_install(g); }
 
+/* ---- the RTF Revit saves (EM_STREAMOUT) and the size it sets, for our documents ----
+ * Revit keeps in the model the RTF RichEdit streams out. Wine's writer swaps the indents (\li gets dxOffset, \fi gets
+ * dxStartIndent; its reader is right), cuts 189 twips to \fs18 and adds \sl-240\slmult1. The output is collected whole,
+ * rewritten and only then handed to the caller; if collecting fails the caller gets an error and no text. */
+
+static BOOL rtf_alpha(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+static BOOL rtf_digit(char c) { return c >= '0' && c <= '9'; }
+
+struct rtf_word { size_t end; int namelen; const char *name; BOOL has; long v; };
+
+/* the control word or symbol at in[i] == '\\'; end is past its delimiter space (past the data of \binN) */
+static void rtf_word_at(const char *in, size_t n, size_t i, struct rtf_word *w)
+{
+    size_t j = i + 1;
+    long sign = 1;
+    memset(w, 0, sizeof(*w));
+    w->name = in + j;
+    if (j >= n) { w->end = n; return; }
+    if (!rtf_alpha(in[j])) { w->end = j + (in[j] == '\'' ? 3 : 1); if (w->end > n) w->end = n; return; }
+    while (j < n && rtf_alpha(in[j])) j++;
+    w->namelen = (int)(j - i - 1);
+    if (j + 1 < n && in[j] == '-' && rtf_digit(in[j + 1])) { sign = -1; j++; }
+    for (; j < n && rtf_digit(in[j]); j++) { w->has = TRUE; w->v = w->v * 10 + (in[j] - '0'); }
+    w->v *= sign;
+    if (j < n && in[j] == ' ') j++;
+    w->end = j;
+    if (w->namelen == 3 && !memcmp(w->name, "bin", 3) && w->v > 0) w->end = (size_t)w->v < n - j ? j + (size_t)w->v : n;
+}
+static BOOL rtf_is(const struct rtf_word *w, const char *name)
+{
+    return w->namelen == (int)strlen(name) && !memcmp(w->name, name, w->namelen);
+}
+
+/* the group at in[i] == '{' is a destination: its bytes are copied as they are */
+static BOOL rtf_destination(const char *in, size_t n, size_t i)
+{
+    static const char *const names[] = {"fonttbl", "colortbl", "stylesheet", "info", "pntext", "pntxta", "pntxtb", "pict",
+                                        "object", "header", "footer", "listtext", "field", "generator"};
+    struct rtf_word w;
+    size_t k;
+    if (i + 2 >= n || in[i + 1] != '\\') return FALSE;
+    if (in[i + 2] == '*') return TRUE;
+    rtf_word_at(in, n, i + 1, &w);
+    for (k = 0; k < sizeof(names) / sizeof(*names); k++) if (rtf_is(&w, names[k])) return TRUE;
+    return FALSE;
+}
+
+static size_t rtf_group_end(const char *in, size_t n, size_t i)   /* past the group that starts at in[i] == '{' */
+{
+    int depth = 0;
+    struct rtf_word w;
+    while (i < n) {
+        if (in[i] == '\\') { rtf_word_at(in, n, i, &w); i = w.end; continue; }
+        if (in[i] == '{') depth++;
+        else if (in[i] == '}' && !--depth) return i + 1;
+        i++;
+    }
+    return n;
+}
+
+static BOOL rtf_open_word(const char *out, size_t o)   /* out ends in a control word that has no delimiter yet */
+{
+    size_t b = o;
+    while (b && rtf_digit(out[b - 1])) b--;
+    if (b && out[b - 1] == '-') b--;
+    while (b && rtf_alpha(out[b - 1])) b--;
+    return b < o && b && out[b - 1] == '\\' && (b < 2 || out[b - 2] != '\\');
+}
+
+/* out has room for 2 * n + 64 bytes; returns the length. Only two things change: adjacent \li and \fi, and the pair
+ * \sl-240\slmult1. The delimiter space of removed words stays only after a control word: after '}' or text it would
+ * become a character of the note. */
+static size_t rtf_fix(const char *in, size_t n, char *out)
+{
+    size_t i = 0, o = 0;
+    struct rtf_word w, x;
+    while (i < n) {
+        size_t end = i + 1;
+        BOOL changed = FALSE;
+        if (in[i] == '\\') {
+            rtf_word_at(in, n, i, &w);
+            end = w.end;
+            if (w.has && (rtf_is(&w, "li") || rtf_is(&w, "fi"))) {
+                long li = 0, fi = 0;   /* as Wine wrote them: li = dxOffset, fi = dxStartIndent */
+                for (;;) {
+                    if (rtf_is(&w, "li")) li = w.v; else fi = w.v;
+                    end = w.end;
+                    if (end >= n || in[end] != '\\') break;
+                    rtf_word_at(in, n, end, &x);
+                    if (!x.has || !(rtf_is(&x, "li") || rtf_is(&x, "fi"))) break;
+                    w = x;
+                }
+                if (fi + li) o += wsprintfA(out + o, "\\li%ld", fi + li);
+                if (li) o += wsprintfA(out + o, "\\fi%ld", -li);
+                changed = TRUE;
+            } else if (w.has && w.v == -240 && rtf_is(&w, "sl") && w.end < n && in[w.end] == '\\') {
+                rtf_word_at(in, n, w.end, &x);
+                if (x.has && x.v == 1 && rtf_is(&x, "slmult")) { end = x.end; changed = TRUE; }
+            }
+        } else if (in[i] == '{' && rtf_destination(in, n, i)) end = rtf_group_end(in, n, i);
+        if (!changed) {
+            memcpy(out + o, in + i, end - i);
+            o += end - i;
+        } else if (rtf_open_word(out, o) && end < n && !strchr("\\{}\r\n", in[end]))
+            out[o++] = ' ';
+        i = end;
+    }
+    return o;
+}
+
+/* the outer group is closed: Wine stops at an object it cannot write and still reports success */
+static BOOL rtf_closed(const char *in, size_t n)
+{
+    size_t i = 0;
+    int depth = 0;
+    struct rtf_word w;
+    while (i < n) {
+        if (in[i] == '\\') { rtf_word_at(in, n, i, &w); i = w.end; continue; }
+        if (in[i] == '{') depth++;
+        else if (in[i] == '}' && !--depth) return TRUE;
+        i++;
+    }
+    return FALSE;
+}
+
+struct rtf_buf { char *p; size_t n, cap; DWORD err; };
+static DWORD CALLBACK rtf_collect(DWORD_PTR k, BYTE *d, LONG n, LONG *done)
+{
+    struct rtf_buf *b = (struct rtf_buf *)k;
+    if (b->n + n + 1 > b->cap) {   /* always room for a final zero */
+        size_t cap = (b->n + n) * 2 + 4096;
+        void *q = b->p ? HeapReAlloc(GetProcessHeap(), 0, b->p, cap) : HeapAlloc(GetProcessHeap(), 0, cap);
+        if (!q) { *done = 0; b->err = ERROR_OUTOFMEMORY; return ERROR_OUTOFMEMORY; }
+        b->p = q;
+        b->cap = cap;
+    }
+    memcpy(b->p + b->n, d, n);
+    b->n += n;
+    b->p[b->n] = 0;
+    *done = n;
+    return 0;
+}
+
+/* the default tab stop (\deftab): Microsoft's reader sets the document's, its writer writes it back. Wine does neither,
+ * and Revit counts an indent's level from it. Twips, 0 if the header has none */
+static LONG rtf_deftab(const char *head)
+{
+    size_t n = strlen(head), i = 1;
+    struct rtf_word w;
+    if (head[0] != '{') return 0;
+    while (i < n && head[i] != '}') {
+        if (head[i] == '{') i = rtf_group_end(head, n, i);   /* a group's words are its own */
+        else if (head[i] == '\\') {
+            rtf_word_at(head, n, i, &w);
+            if (rtf_is(&w, "pard")) break;
+            /* no delimiter after the digits: the head was cut inside the number */
+            if (w.has && rtf_is(&w, "deftab")) return w.end < n && w.v > 0 && w.v < 100000 ? w.v : 0;
+            i = w.end;
+        } else i++;
+    }
+    return 0;
+}
+
+static size_t rtf_tab(char *s, size_t n, float tab)   /* before the first inner group, as Microsoft; s has the room */
+{
+    char word[32];
+    size_t i, k;
+    if (tab <= 0 || tab == 36.0f) return n;
+    for (i = 1; i < n && s[i] != '{'; i++) ;
+    if (i >= n) return n;
+    k = wsprintfA(word, "\\deftab%ld", (LONG)(tab * 20 + 0.5f));
+    memmove(s + i + k, s + i, n - i);
+    memcpy(s + i, word, k);
+    return n + k;
+}
+
+static float doc_tab(void *ts)
+{
+    struct rx_own_doc *o;
+    float v = 36.0f;
+    AcquireSRWLockShared(&own_lock);
+    if ((o = own_find(ts))) v = o->tab;
+    ReleaseSRWLockShared(&own_lock);
+    return v;
+}
+
+struct rtf_head { EDITSTREAMCALLBACK cb; DWORD_PTR cookie; char s[1024]; int n; };
+static DWORD CALLBACK rtf_head_read(DWORD_PTR k, BYTE *d, LONG n, LONG *done)
+{
+    struct rtf_head *h = (struct rtf_head *)k;
+    DWORD r = h->cb(h->cookie, d, n, done);
+    LONG take = *done < (LONG)sizeof(h->s) - 1 - h->n ? *done : (LONG)sizeof(h->s) - 1 - h->n;
+    if (!r && take > 0) { memcpy(h->s + h->n, d, take); h->n += take; h->s[h->n] = 0; }
+    return r;
+}
+
+static struct rx_group G_send = {"saved RTF"};
+static LONG rx_selection_logged;
+#define SORIG ((txsend_fn)G_send.orig[0])
+
+static HRESULT stream_out_fixed(void *ts, WPARAM w, EDITSTREAM *es, LRESULT *res)
+{
+    struct rtf_buf b = {0};
+    EDITSTREAM mine = {(DWORD_PTR)&b, 0, rtf_collect};
+    LRESULT r = 0;
+    char *out = NULL;
+    size_t n = 0, sent = 0;
+    HRESULT hr = SORIG(ts, EM_STREAMOUT, w, (LPARAM)&mine, &r);
+    es->dwError = b.err ? b.err : mine.dwError;
+    if (SUCCEEDED(hr) && !es->dwError && b.n && !(out = HeapAlloc(GetProcessHeap(), 0, 2 * b.n + 128))) es->dwError = ERROR_OUTOFMEMORY;
+    if (out) {
+        n = rtf_tab(out, rtf_fix(b.p, b.n, out), doc_tab(ts));
+        while (sent < n) {
+            LONG chunk = n - sent > 4096 ? 4096 : (LONG)(n - sent), done = 0;
+            DWORD e = es->pfnCallback(es->dwCookie, (BYTE *)out + sent, chunk, &done);
+            if (done > 0) sent += done;
+            if (e || done <= 0) { es->dwError = e ? e : ERROR_WRITE_FAULT; break; }
+        }
+        HeapFree(GetProcessHeap(), 0, out);
+    }
+    /* what Wine wrote is passed on, as without the shim, but not as a whole text */
+    if (SUCCEEDED(hr) && !es->dwError && b.n && !rtf_closed(b.p, b.n)) es->dwError = ERROR_INVALID_DATA;
+    if (b.p) HeapFree(GetProcessHeap(), 0, b.p);
+    if (es->dwError) trace("richedit: saved RTF: stream out failed (%lu)\n", es->dwError);
+    if (res) *res = (LRESULT)sent;
+    return hr;
+}
+
+static HRESULT stream_in_tab(void *ts, WPARAM w, EDITSTREAM *es, LRESULT *res)
+{
+    struct rtf_head h;
+    EDITSTREAM mine = {(DWORD_PTR)&h, 0, rtf_head_read};
+    struct rx_own_doc *o;
+    HRESULT hr;
+    LONG tab;
+    h.cb = es->pfnCallback; h.cookie = es->dwCookie; h.n = 0; h.s[0] = 0;
+    hr = SORIG(ts, EM_STREAMIN, w, (LPARAM)&mine, res);
+    es->dwError = mine.dwError;
+    if (SUCCEEDED(hr) && !es->dwError && (tab = rtf_deftab(h.s)) > 0) {
+        AcquireSRWLockExclusive(&own_lock);
+        if ((o = own_find(ts))) { o->tab = tab / 20.0f; o->tab_set = TRUE; }
+        ReleaseSRWLockExclusive(&own_lock);
+    }
+    return hr;
+}
+
+/* ---- zoom: Wine truncates the zoomed font height (y * dpi * num / 1440 / den), Microsoft rounds it: 9.5 pt at zoom 2
+ * on a 192 dpi screen is 50 px for 51, and the text is 2.5% narrower than the font Revit writes into a PDF. Wine gets a
+ * ratio whose truncation is the rounded height of the document's text; EM_GETZOOM answers what was asked. ---- */
+static LONG first_size(void *ts)   /* twips, 0 if unknown */
+{
+    ITextDocument *d = NULL;
+    ITextRange *r = NULL;
+    ITextFont *f = NULL;
+    float pt = 0;
+    if (SUCCEEDED(IUnknown_QueryInterface((IUnknown *)ts, &rx_IID_ITextDocument, (void **)&d)) && d &&
+        SUCCEEDED(ITextDocument_Range(d, 0, 1, &r)) && r && SUCCEEDED(ITextRange_GetFont(r, &f)) && f)
+        ITextFont_GetSize(f, &pt);
+    if (f) ITextFont_Release(f);
+    if (r) ITextRange_Release(r);
+    if (d) ITextDocument_Release(d);
+    return pt > 0 && pt < 2000 ? (LONG)(pt * 20 + 0.5f) : 0;
+}
+
+static BOOL zoom_ratio(LONG y, int num, int den, int *out_n, int *out_d)
+{
+    HDC dc;
+    long long dpi, d = den, nu = num, n, px;
+    if (y <= 0 || num <= 0 || den <= 0) return FALSE;
+    dc = GetDC(NULL);
+    dpi = GetDeviceCaps(dc, LOGPIXELSY);
+    ReleaseDC(NULL, dc);
+    if (d < 192) { long long k = (192 + d - 1) / d; d *= k; nu *= k; }
+    px = (y * dpi * nu + 720 * d) / (1440 * d);
+    if (y * dpi * nu / 1440 / d == px) return FALSE;
+    n = (px * 1440 * d + y * dpi - 1) / (y * dpi);
+    if (y * dpi * n / 1440 / d != px || n > 4096 || n * 64 <= d || n / d >= 64) return FALSE;
+    *out_n = (int)n; *out_d = (int)d;
+    return TRUE;
+}
+
+static HRESULT set_zoom(void *ts, WPARAM w, LPARAM l, LRESULT *res)
+{
+    struct rx_own_doc *o, old = {0};
+    int num = (int)w, den = (int)l, wn = 0, wd = 0;
+    BOOL given = zoom_ratio(first_size(ts), num, den, &wn, &wd);
+    LRESULT r = 0;
+    HRESULT hr;
+    AcquireSRWLockExclusive(&own_lock);   /* before Wine: it calls the host while it lays out again */
+    if ((o = own_find(ts))) { old = *o; o->zn = num; o->zd = den; o->wn = given ? wn : 0; o->wd = given ? wd : 0; }
+    ReleaseSRWLockExclusive(&own_lock);
+    if (!o) given = FALSE;
+    hr = SORIG(ts, EM_SETZOOM, given ? (WPARAM)wn : w, given ? (LPARAM)wd : l, &r);
+    if (FAILED(hr) || !r) {
+        AcquireSRWLockExclusive(&own_lock);
+        if ((o = own_find(ts))) { o->zn = old.zn; o->zd = old.zd; o->wn = old.wn; o->wd = old.wd; }
+        ReleaseSRWLockExclusive(&own_lock);
+    }
+    if (res) *res = r;
+    return hr;
+}
+
+static HRESULT get_zoom(void *ts, WPARAM w, LPARAM l, LRESULT *res)
+{
+    HRESULT hr = SORIG(ts, EM_GETZOOM, w, l, res);
+    struct rx_own_doc *o;
+    if (FAILED(hr) || !w || !l) return hr;
+    AcquireSRWLockShared(&own_lock);
+    if ((o = own_find(ts)) && o->wn && *(int *)w == o->wn && *(int *)l == o->wd) { *(int *)w = o->zn; *(int *)l = o->zd; }
+    ReleaseSRWLockShared(&own_lock);
+    return hr;
+}
+
+static DWORD rx_hit = TLS_OUT_OF_INDEXES;   /* set while such a message runs (the wrap group) */
+
+/* a message that asks which character is at a point: the wrap correction must not answer it */
+static BOOL asks_point(UINT msg, WPARAM w)
+{
+    return (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST && msg != WM_MOUSEWHEEL && msg != WM_MOUSEHWHEEL) ||
+           msg == EM_CHARFROMPOS || (msg == WM_KEYDOWN && (w == VK_UP || w == VK_DOWN || w == VK_PRIOR || w == VK_NEXT));
+}
+
+static HRESULT WINAPI h_send(void *ts, UINT msg, WPARAM w, LPARAM l, LRESULT *res)
+{
+    if (G_send.on && rx_hit != TLS_OUT_OF_INDEXES && asks_point(msg, w) && !TlsGetValue(rx_hit) && rx_owned(ts)) {
+        HRESULT hr;
+        TlsSetValue(rx_hit, (void *)1);
+        hr = SORIG(ts, msg, w, l, res);
+        TlsSetValue(rx_hit, NULL);
+        return hr;
+    }
+    if (!G_send.on || (msg != EM_STREAMOUT && msg != EM_STREAMIN && msg != EM_SETCHARFORMAT && msg != WM_SETTEXT &&
+                       msg != EM_SETZOOM && msg != EM_GETZOOM) || !rx_owned(ts))
+        return SORIG(ts, msg, w, l, res);
+    if (msg == EM_SETZOOM) return set_zoom(ts, w, l, res);
+    if (msg == EM_GETZOOM) return get_zoom(ts, w, l, res);
+    if (msg == EM_STREAMOUT) {
+        if (l && ((w & 0x1f) == SF_RTF || (w & 0x1f) == SF_RTFNOOBJS) && ((EDITSTREAM *)l)->pfnCallback) {
+            if (!(w & SFF_SELECTION)) return stream_out_fixed(ts, w, (EDITSTREAM *)l, res);
+            if (!InterlockedExchange(&rx_selection_logged, 1)) trace("richedit: saved RTF: a selection is streamed as Wine writes it\n");
+        }
+    } else if (msg == EM_SETCHARFORMAT) {   /* 189 twips would be saved as \fs18; Microsoft saves \fs19 */
+        const CHARFORMATW *cf = (const CHARFORMATW *)l;
+        CHARFORMAT2W copy;
+        if (cf && cf->cbSize <= sizeof(copy) && cf->cbSize >= sizeof(CHARFORMATA) && (cf->dwMask & CFM_SIZE) &&
+            cf->yHeight > 0 && cf->yHeight % 10) {
+            memcpy(&copy, cf, cf->cbSize);
+            copy.yHeight = (cf->yHeight + 5) / 10 * 10;
+            return SORIG(ts, msg, w, (LPARAM)&copy, res);
+        }
+    } else {   /* a new text: its list levels are gone */
+        AcquireSRWLockExclusive(&own_lock);
+        rx_levels_drop(ts);
+        ReleaseSRWLockExclusive(&own_lock);
+        if (msg == EM_STREAMIN && l && ((w & 0x1f) == SF_RTF || (w & 0x1f) == SF_RTFNOOBJS) && !(w & SFF_SELECTION) &&
+            ((EDITSTREAM *)l)->pfnCallback)
+            return stream_in_tab(ts, w, (EDITSTREAM *)l, res);
+    }
+    return SORIG(ts, msg, w, l, res);
+}
+
+/* the rewrite fits what Wine's writer does now: checked on a hidden RichEdit window (the same editor, not one of our
+ * documents). A Wine that writes right would have its output broken by us. */
+struct rtf_src { const char *p; };
+static DWORD CALLBACK rtf_read(DWORD_PTR k, BYTE *d, LONG n, LONG *done)
+{
+    struct rtf_src *s = (struct rtf_src *)k;
+    LONG l = (LONG)strlen(s->p);
+    if (l > n) l = n;
+    memcpy(d, s->p, l);
+    s->p += l;
+    *done = l;
+    return 0;
+}
+
+static BOOL rtf_probe(HWND h, const char *header, const char *paragraph, LONG height, const char *must, const char *must_not)
+{
+    char in[256];
+    struct rtf_src src = {in};
+    EDITSTREAM es = {(DWORD_PTR)&src, 0, rtf_read};
+    struct rtf_buf b = {0};
+    BOOL ok;
+    wsprintfA(in, "{\\rtf1\\ansi\\deff0%s{\\fonttbl{\\f0 Arial;}}\\pard%s x\\par}", header, paragraph);
+    SendMessageW(h, EM_STREAMIN, SF_RTF, (LPARAM)&es);
+    if (height) {
+        CHARFORMAT2W cf;
+        memset(&cf, 0, sizeof(cf));
+        cf.cbSize = sizeof(cf); cf.dwMask = CFM_SIZE; cf.yHeight = height;
+        SendMessageW(h, EM_SETCHARFORMAT, SCF_ALL, (LPARAM)&cf);
+    }
+    es.dwCookie = (DWORD_PTR)&b; es.dwError = 0; es.pfnCallback = rtf_collect;
+    SendMessageW(h, EM_STREAMOUT, SF_RTF, (LPARAM)&es);
+    ok = b.p && !es.dwError && !b.err && strstr(b.p, must) && (!must_not || !strstr(b.p, must_not));
+    if (b.p) HeapFree(GetProcessHeap(), 0, b.p);
+    return ok;
+}
+
+static void add_send(void)
+{
+    HWND h = CreateWindowExW(0, L"RichEdit20W", L"", ES_MULTILINE, 0, 0, 100, 100, HWND_MESSAGE, NULL, NULL, NULL);
+    BOOL ok;
+    if (!h) { trace("richedit: group saved RTF: no probe window, not installed\n"); return; }
+    ok = rtf_probe(h, "", "\\li720\\fi-360", 0, "\\li360\\fi360", NULL) && rtf_probe(h, "", "\\li720", 0, "\\fi720", "\\li") &&
+         rtf_probe(h, "", "\\fi360", 0, "\\li-360\\fi360", NULL) && rtf_probe(h, "", "", 0, "\\sl-240\\slmult1", NULL) &&
+         rtf_probe(h, "", "", 189, "\\fs18", NULL) && rtf_probe(h, "\\deftab360", "", 0, "\\pard", "\\deftab");
+    DestroyWindow(h);
+    if (!ok) { trace("richedit: group saved RTF: Wine writes RTF differently here, not installed\n"); return; }
+    rx_one(&G_send, &((void **)vt_ts)[3], (void *)h_send);
+}
+
 static void rx_install_groups(void)
 {
     ITextRangeVtbl *rv = vt_range;
@@ -928,6 +1569,7 @@ static void rx_install_groups(void)
     rx_add(&G_tab, &dv->SetDefaultTabStop, (void *)h_settab);
     rx_group_install(&G_tab);
     add_font();
+    add_send();
     if (rx_test) {
         G_test.name = "test";
         rx_add(&G_test, &rv->GetStoryLength, (void *)t_story_length);
@@ -1008,6 +1650,40 @@ static void add_zoom(BYTE *riched20)
     rx_add(&G_zoom, shape, (void *)h_shape);
     rx_add(&G_zoom, place, (void *)h_place);
     rx_group_install(&G_zoom);
+}
+
+/* ---- wrap: Wine finds the character at the right margin with ScriptXtoCP, and when it is a space inside a run it looks
+ * for a break only before it: the word before moves to the next line. Microsoft lets the space hang past the margin. Our
+ * answer is the character after the space. Not while a message asks which character is at a point (rx_hit). ---- */
+typedef HRESULT (WINAPI *xtocp_fn)(int, int, int, const WORD *, const SCRIPT_VISATTR *, const int *,
+                                   const SCRIPT_ANALYSIS *, int *, int *);
+static struct rx_group G_wrap = {"wrap"};
+static HRESULT WINAPI h_xtocp(int x, int chars, int glyphs, const WORD *clust, const SCRIPT_VISATTR *attr,
+                              const int *adv, const SCRIPT_ANALYSIS *a, int *cp, int *trailing)
+{
+    HRESULT hr = ORIG(G_wrap, 0, xtocp_fn)(x, chars, glyphs, clust, attr, adv, a, cp, trailing);
+    int i;
+    if (!G_wrap.on || hr != S_OK || !cp || !trailing || !clust || !attr || !a || a->fRTL ||
+        (rx_hit != TLS_OUT_OF_INDEXES && TlsGetValue(rx_hit)))
+        return hr;
+    i = *cp;
+    if (i > 0 && i + 1 < chars && clust[i] < glyphs && attr[clust[i]].uJustification == SCRIPT_JUSTIFY_BLANK &&
+        clust[i + 1] != clust[i] && clust[i - 1] != clust[i]) {
+        *cp = i + 1;
+        *trailing = 0;
+    }
+    return hr;
+}
+
+static void add_wrap(BYTE *riched20)
+{
+    HMODULE gdi = GetModuleHandleW(L"gdi32.dll");
+    void **x = import_slot(riched20, "gdi32.dll", "ScriptXtoCP");
+    if (!gdi || !x) { trace("richedit: group wrap: riched20 does not take ScriptXtoCP from gdi32, not installed\n"); return; }
+    G_wrap.img = (BYTE *)gdi;
+    G_wrap.img_size = ((IMAGE_NT_HEADERS *)((BYTE *)gdi + ((IMAGE_DOS_HEADER *)gdi)->e_lfanew))->OptionalHeader.SizeOfImage;
+    rx_add(&G_wrap, x, (void *)h_xtocp);
+    rx_group_install(&G_wrap);
 }
 
 /* ---- self-check: how this Wine lays out its objects, on the first document CreateTextServices gave ---- */
@@ -1175,4 +1851,6 @@ void richedit_on_load(HMODULE riched20, const WCHAR *full_path)
     FlushInstructionCache(GetCurrentProcess(), thunk, 16);
     trace("richedit: CreateTextServices hooked (%ls)\n", full_path);
     add_zoom(base);   /* needs no self-check: it reads no Wine object */
+    rx_hit = TlsAlloc();
+    add_wrap(base);   /* nor does this one */
 }
