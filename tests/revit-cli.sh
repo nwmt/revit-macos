@@ -1879,6 +1879,16 @@ check "rollback to an unfinished install: the bottle is as it was, no apps made"
 reset; pt_bottle rvt2024-a 2024; mkdir -p "$BOTTLES/rvt2024-a/revit-macos"; : > "$BOTTLES/rvt2024-a/revit-macos/not-ready"
 run "" rebuild 2024 --yes
 check "rebuild of an unfinished install keeps no restore point of it" eval '[ -z "$(pt_ids rvt2024-a)" ] && grep -qF "No restore point: the bottle is an unfinished install." <<<"$OUT"' 
+run "" rebuild 2024 --dry-run --json
+check "rebuild plan of an unfinished install promises no restore point" \
+  eval 'grep -qF "\"restore_point\":false" <<<"$OUT" && grep -qF "No restore point: the bottle is an unfinished install." <<<"$OUT"'
+run "" rebuild 2024 --dry-run
+check "rebuild preview of an unfinished install says no point, needs no --no-point" \
+  eval '[ "$RC" = 0 ] && grep -qF "No restore point: the bottle is an unfinished install." <<<"$OUT" && ! grep -qF -- "--no-point" <<<"$OUT"'
+reset; pt_bottle rvt2024-a 2024
+run_racing 'mkdir -p "$BOTTLES/rvt2024-a/revit-macos"; : > "$BOTTLES/rvt2024-a/revit-macos/not-ready"' 2024 rebuild 2024
+expect "a bottle that became unfinished after the promise of a point stops the rebuild" 1 "No restore point: the bottle became an unfinished install. Nothing was deleted."
+check "became unfinished: no install.sh, no point, the bottle is there" eval 'not_called "install.sh" && [ -z "$(pt_ids rvt2024-a)" ] && [ -d "$BOTTLES/rvt2024-a" ]'
 reset; pt_bottle rvt2024-a 2024; pt_make rvt2024-a 2024 20260101-000000; pt_make rvt2024-a 2024 20260201-000000
 echo newer > "$PR/rvt2024-a/20260201-000000/bottle/mark"; echo older > "$PR/rvt2024-a/20260101-000000/bottle/mark"
 echo current > "$BOTTLES/rvt2024-a/mark"; touch "$BOTTLES/rvt2024-a/.extra"; ino="$(stat -f %i "$BOTTLES/rvt2024-a")"

@@ -816,7 +816,9 @@ case "$CMD" in
     fi
     export_source_flags
     want_point=false; no_point_why=""   # a bottle with no Revit in it has nothing to keep
-    if [ "$NO_POINT" = 0 ] && [ -f "$(revit_dir_unix "$B" "$YEAR")/Revit.exe" ]; then
+    if [ "$NO_POINT" = 0 ] && [ -e "$B/revit-macos/not-ready" ]; then   # as the run below: a point would bring the failure back
+      POINT_NOTE="No restore point: the bottle is an unfinished install."
+    elif [ "$NO_POINT" = 0 ] && [ -f "$(revit_dir_unix "$B" "$YEAR")/Revit.exe" ]; then
       if point_why_not "$B" "$YEAR"; then
         want_point=true
         POINT_NOTE="A restore point is kept first: ./revit rollback $YEAR$SFX brings this bottle back. It keeps the old bottle's disk space until you delete it: ./revit points $YEAR$SFX."
@@ -866,6 +868,8 @@ case "$CMD" in
     if [ "$CMD" = update ]; then update_check; [ -z "$UP_BLOCK" ] || die "$UP_BLOCK"; fi
     points_clean "$NAME" || die "Could not delete what an earlier run left in $(tilde "$(points_dir "$NAME")"). Delete it in Finder."
     if [ "$NO_POINT" = 0 ] && [ -e "$B/revit-macos/not-ready" ]; then   # a point of it could only bring the failure back
+      # a point was promised above, and the bottle became unfinished while the user read: nothing happens
+      [ "$want_point" = false ] || die "No restore point: the bottle became an unfinished install. Nothing was deleted. Run ./revit $CMD $YEAR$SFX again."
       echo "No restore point: the bottle is an unfinished install."
     elif [ "$NO_POINT" = 0 ] && [ -f "$(revit_dir_unix "$B" "$YEAR")/Revit.exe" ]; then   # as things are now: what was promised holds or nothing happens
       if ! point_why_not "$B" "$YEAR"; then
