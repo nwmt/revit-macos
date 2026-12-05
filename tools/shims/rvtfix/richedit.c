@@ -238,9 +238,353 @@ static HRESULT WINAPI t_story_type(ITextRange *r, LONG *v)
     return hr;
 }
 
+/* ---- methods by the TOM contract, for every object of these tables (spec: Microsoft's TOM documentation) ---- */
+
+typedef HRESULT (WINAPI *expand_fn)(ITextRange *, LONG, LONG *);
+typedef HRESULT (WINAPI *move_fn)(ITextRange *, LONG, LONG, LONG *);
+typedef HRESULT (WINAPI *index_fn)(ITextRange *, LONG, LONG *);
+typedef HRESULT (WINAPI *setindex_fn)(ITextRange *, LONG, LONG, LONG);
+typedef HRESULT (WINAPI *findtext_fn)(ITextRange *, BSTR, LONG, LONG, LONG *);
+typedef HRESULT (WINAPI *getpoint_fn)(ITextRange *, LONG, LONG *, LONG *);
+typedef HRESULT (WINAPI *docnew_fn)(ITextDocument *);
+static struct rx_group G_expand = {"Expand"}, G_move = {"Move"}, G_movestart = {"MoveStart"}, G_moveend = {"MoveEnd"},
+                       G_getindex = {"GetIndex"}, G_setindex = {"SetIndex"}, G_findtext = {"FindText"},
+                       G_getpoint = {"GetPoint"}, G_sel_getpoint = {"ITextSelection GetPoint"}, G_new = {"New"};
+
+static BOOL range_se(ITextRange *r, LONG *s, LONG *e) { return SUCCEEDED(ITextRange_GetStart(r, s)) && SUCCEEDED(ITextRange_GetEnd(r, e)); }
+static void range_set(ITextRange *r, LONG s, LONG e) { ITextRange_SetStart(r, s); ITextRange_SetEnd(r, e); }
+
+static BSTR story_text(ITextRange *r, LONG *len)   /* the whole story, final paragraph mark included; NULL on failure */
+{
+    ITextRange *d = NULL;
+    BSTR b = NULL;
+    LONG n = 0;
+    if (FAILED(ITextRange_GetStoryLength(r, &n)) || FAILED(ITextRange_GetDuplicate(r, &d)) || !d) return NULL;
+    ITextRange_SetStart(d, 0); ITextRange_SetEnd(d, n);
+    if (FAILED(ITextRange_GetText(d, &b)) || !b) b = NULL;
+    else *len = SysStringLen(b);
+    ITextRange_Release(d);
+    return b;
+}
+
+/* lines: through the text services behind the range */
+static LONG line_start(void *ts, LONG line) { return (LONG)ts_send(ts, EM_LINEINDEX, line, 0); }
+static LONG line_of(void *ts, LONG pos) { return (LONG)ts_send(ts, EM_EXLINEFROMCHAR, 0, pos); }
+
+static LONG para_start(const WCHAR *t, LONG pos) { while (pos > 0 && t[pos - 1] != L'\r') pos--; return pos; }
+static LONG para_next(const WCHAR *t, LONG len, LONG pos) { while (pos < len && t[pos] != L'\r') pos++; return pos < len ? pos + 1 : len; }
+
+/* character format of the character at i, for runs of the same format (tomCharFormat) */
+typedef struct { BSTR name; float size; LONG bold, italic, under, color, strike, sup, sub; } fmt_key;
+static BOOL fmt_at(ITextRange *dup, LONG i, fmt_key *k)
+{
+    ITextFont *f = NULL;
+    memset(k, 0, sizeof(*k));
+    if (FAILED(ITextRange_SetRange(dup, i, i + 1)) || FAILED(ITextRange_GetFont(dup, &f)) || !f) return FALSE;
+    ITextFont_GetName(f, &k->name); ITextFont_GetSize(f, &k->size); ITextFont_GetBold(f, &k->bold);
+    ITextFont_GetItalic(f, &k->italic); ITextFont_GetUnderline(f, &k->under); ITextFont_GetForeColor(f, &k->color);
+    ITextFont_GetStrikeThrough(f, &k->strike); ITextFont_GetSuperscript(f, &k->sup); ITextFont_GetSubscript(f, &k->sub);
+    ITextFont_Release(f);
+    return TRUE;
+}
+static BOOL fmt_same(const fmt_key *a, const fmt_key *b)
+{
+    return a->size == b->size && a->bold == b->bold && a->italic == b->italic && a->under == b->under && a->color == b->color &&
+           a->strike == b->strike && a->sup == b->sup && a->sub == b->sub &&
+           ((!a->name && !b->name) || (a->name && b->name && !lstrcmpW(a->name, b->name)));
+}
+static void fmt_free(fmt_key *k) { if (k->name) SysFreeString(k->name); k->name = NULL; }
+
+static LONG run_edge(ITextRange *dup, LONG pos, LONG len, BOOL forward)   /* the end (or start) of the run at pos */
+{
+    fmt_key key, k;
+    LONG at = forward ? pos : pos - 1;
+    if (at < 0 || at >= len || !fmt_at(dup, at, &key)) return pos;
+    if (forward) {
+        for (pos++; pos < len && fmt_at(dup, pos, &k); pos++) { BOOL same = fmt_same(&k, &key); fmt_free(&k); if (!same) break; }
+    } else {
+        for (pos--; pos > 0 && fmt_at(dup, pos - 1, &k); pos--) { BOOL same = fmt_same(&k, &key); fmt_free(&k); if (!same) break; }
+    }
+    fmt_free(&key);
+    return pos;
+}
+
+/* the new edges of an Expand by unit; FALSE: cannot tell */
+static BOOL expand_to(ITextRange *r, LONG unit, LONG s, LONG e, LONG *ns, LONG *ne)
+{
+    LONG len = 0;
+    if (unit == tomParagraph) {
+        BSTR t = story_text(r, &len);
+        if (!t) return FALSE;
+        *ns = para_start(t, min(s, len));
+        *ne = (e > *ns && e <= len && t[e - 1] == L'\r') ? e : para_next(t, len, max(min(e, len), s));
+        SysFreeString(t);
+    } else if (unit == tomLine) {
+        void *ts = rx_ts_of(r);
+        if (!ts || FAILED(ITextRange_GetStoryLength(r, &len))) return FALSE;
+        s = min(s, len); e = min(max(e, s), len);
+        *ns = line_start(ts, line_of(ts, s));
+        *ne = line_start(ts, line_of(ts, e > s ? e - 1 : s) + 1);
+        if (*ns < 0) *ns = s;
+        if (*ne < 0 || *ne > len) *ne = len;
+    } else {   /* tomCharFormat */
+        ITextRange *dup = NULL;
+        if (FAILED(ITextRange_GetStoryLength(r, &len)) || FAILED(ITextRange_GetDuplicate(r, &dup)) || !dup) return FALSE;
+        *ns = s < len ? run_edge(dup, s + 1, len, FALSE) : s;
+        *ne = run_edge(dup, e > s ? e - 1 : s, len, TRUE);
+        if (*ne < e) *ne = e;
+        ITextRange_Release(dup);
+    }
+    return TRUE;
+}
+
+static HRESULT WINAPI h_expand(ITextRange *r, LONG unit, LONG *delta)
+{
+    LONG s, e, ns, ne;
+    if (!G_expand.on || (unit != tomParagraph && unit != tomLine && unit != tomCharFormat)) return ORIG(G_expand, 0, expand_fn)(r, unit, delta);
+    if (delta) *delta = 0;
+    if (!range_se(r, &s, &e) || !expand_to(r, unit, s, e, &ns, &ne)) return E_FAIL;
+    if (ns == s && ne == e) return S_FALSE;
+    range_set(r, ns, ne);
+    if (delta) *delta = (ne - ns) - (e - s);
+    return S_OK;
+}
+
+/* one step of an edge by unit from pos, forward or back; returns pos if there is none (end of the story) */
+static LONG step(ITextRange *r, LONG unit, LONG pos, BOOL forward, const WCHAR *t, LONG len, ITextRange *dup)
+{
+    void *ts;
+    LONG l, ls;
+    switch (unit) {
+    case tomParagraph:
+        if (forward) return para_next(t, len, pos);
+        if (pos > 0 && t[pos - 1] == L'\r') pos--;
+        return para_start(t, pos);
+    case tomLine:
+        if (!(ts = rx_ts_of(r))) return pos;
+        l = line_of(ts, pos);
+        if (forward) { ls = line_start(ts, l + 1); return ls > pos ? ls : (pos < len ? len : pos); }
+        ls = line_start(ts, l);
+        if (ls >= 0 && ls < pos) return ls;
+        return l > 0 && (ls = line_start(ts, l - 1)) >= 0 ? ls : pos;
+    default:   /* tomCharFormat */
+        return run_edge(dup, pos, len, forward);
+    }
+}
+
+/* which: 0 Move (collapse, then move), 1 MoveStart, 2 MoveEnd */
+static HRESULT move_unit(ITextRange *r, LONG unit, LONG count, LONG *delta, int which)
+{
+    LONG s, e, len = 0, pos, c = 0, p;
+    BSTR t = NULL;
+    ITextRange *dup = NULL;
+    BOOL forward = count > 0;
+    if (delta) *delta = 0;
+    if (!range_se(r, &s, &e)) return E_FAIL;
+    if (unit == tomParagraph) { if (!(t = story_text(r, &len))) return E_FAIL; }
+    else if (FAILED(ITextRange_GetStoryLength(r, &len))) return E_FAIL;
+    if (unit == tomCharFormat && (FAILED(ITextRange_GetDuplicate(r, &dup)) || !dup)) { SysFreeString(t); return E_FAIL; }
+    pos = which == 1 ? s : which == 2 ? e : (forward ? e : s);
+    if (which == 0 && unit == tomParagraph && forward) {   /* no paragraph after the one the final mark ends */
+        while (c < count) { p = para_next(t, len, pos); if (p >= len) break; pos = p; c++; }
+    } else {
+        void *ts;
+        if (which == 0 && unit != tomParagraph && e > s && count) {
+            c = 1;   /* collapsing a non-empty range counts as one unit; forward by line it ends at a line start */
+            if (forward && unit == tomLine && (ts = rx_ts_of(r)) && line_start(ts, line_of(ts, pos)) != pos &&
+                (p = line_start(ts, line_of(ts, pos) + 1)) > pos)
+                pos = p;
+        }
+        while (c < (forward ? count : -count)) { p = step(r, unit, pos, forward, t, len, dup); if (p == pos) break; pos = p; c++; }
+    }
+    if (t) SysFreeString(t);
+    if (dup) ITextRange_Release(dup);
+    if (which == 0) s = e = pos;
+    else if (which == 1) { s = pos; if (e < s) e = s; }
+    else { e = pos; if (s > e) s = e; }
+    range_set(r, s, e);
+    if (delta) *delta = forward ? c : -c;
+    return c ? S_OK : S_FALSE;
+}
+
+static BOOL our_unit(LONG unit) { return unit == tomParagraph || unit == tomLine || unit == tomCharFormat; }
+static HRESULT WINAPI h_move(ITextRange *r, LONG unit, LONG count, LONG *delta)
+{
+    if (!G_move.on || !our_unit(unit)) return ORIG(G_move, 0, move_fn)(r, unit, count, delta);
+    return move_unit(r, unit, count, delta, 0);
+}
+static HRESULT WINAPI h_movestart(ITextRange *r, LONG unit, LONG count, LONG *delta)
+{
+    if (!G_movestart.on || !our_unit(unit)) return ORIG(G_movestart, 0, move_fn)(r, unit, count, delta);
+    return move_unit(r, unit, count, delta, 1);
+}
+static HRESULT WINAPI h_moveend(ITextRange *r, LONG unit, LONG count, LONG *delta)
+{
+    if (!G_moveend.on || !our_unit(unit)) return ORIG(G_moveend, 0, move_fn)(r, unit, count, delta);
+    return move_unit(r, unit, count, delta, 2);
+}
+
+static HRESULT WINAPI h_getindex(ITextRange *r, LONG unit, LONG *index)   /* 1-based number of the unit at the start */
+{
+    HRESULT hr = ORIG(G_getindex, 0, index_fn)(r, unit, index);
+    LONG s, len = 0, i, n = 1;
+    void *ts;
+    BSTR t;
+    if (!G_getindex.on || hr != E_NOTIMPL || !index || FAILED(ITextRange_GetStart(r, &s))) return hr;
+    if (unit == tomParagraph) {
+        if (!(t = story_text(r, &len))) return hr;
+        for (i = 0; i < min(s, len); i++) if (t[i] == L'\r') n++;
+        SysFreeString(t);
+    } else if (unit == tomLine) {
+        if (!(ts = rx_ts_of(r))) return hr;
+        n = line_of(ts, s) + 1;
+    } else return hr;
+    *index = n;
+    return S_OK;
+}
+
+static HRESULT WINAPI h_setindex(ITextRange *r, LONG unit, LONG index, LONG extend)   /* tomLine: 1 = first, -1 = last */
+{
+    HRESULT hr = ORIG(G_setindex, 0, setindex_fn)(r, unit, index, extend);
+    LONG lines, idx, s, e, len = 0;
+    void *ts;
+    if (!G_setindex.on || hr != E_NOTIMPL || unit != tomLine || !index || !(ts = rx_ts_of(r))) return hr;
+    lines = (LONG)ts_send(ts, EM_GETLINECOUNT, 0, 0);
+    idx = index > 0 ? index - 1 : lines + index;
+    if (lines <= 0 || idx < 0 || idx >= lines) return E_INVALIDARG;
+    ITextRange_GetStoryLength(r, &len);
+    if ((s = line_start(ts, idx)) < 0) return E_FAIL;
+    e = idx + 1 < lines ? line_start(ts, idx + 1) : len;
+    range_set(r, s, extend ? e : s);
+    return S_OK;
+}
+
+static LONG rx_findtext_flags_logged;
+static BOOL match_at(const WCHAR *t, LONG i, const WCHAR *what, LONG n, BOOL match_case)
+{
+    return match_case ? !memcmp(t + i, what, n * sizeof(WCHAR))
+                      : CompareStringOrdinal(t + i, n, what, n, TRUE) == CSTR_EQUAL;
+}
+static HRESULT WINAPI h_findtext(ITextRange *r, BSTR what, LONG count, LONG flags, LONG *length)
+{
+    HRESULT hr = ORIG(G_findtext, 0, findtext_fn)(r, what, count, flags, length);
+    LONG s, e, len = 0, n, i, from, to, hit = -1;
+    BOOL back;
+    BSTR t;
+    if (!G_findtext.on || hr != E_NOTIMPL) return hr;
+    if (flags & (tomMatchWord | tomMatchPattern)) {
+        if (!InterlockedExchange(&rx_findtext_flags_logged, 1)) trace("richedit: FindText flags %lx not supported\n", flags);
+        return E_NOTIMPL;
+    }
+    if (length) *length = 0;
+    if (!what || !(n = SysStringLen(what))) return S_FALSE;
+    if (!range_se(r, &s, &e) || !(t = story_text(r, &len))) return E_FAIL;
+    s = min(s, len); e = min(max(e, s), len);
+    back = count < 0;
+    if (count == 0 && e > s) { from = s; to = e; }   /* within the range */
+    else if (back) { to = s; from = count == tomBackward ? 0 : max(0, s + count); }
+    else { from = e; to = (count == 0 || count == tomForward) ? len : min(len, e + count); }
+    if (!back) { for (i = from; i + n <= to; i++) if (match_at(t, i, what, n, flags & tomMatchCase)) { hit = i; break; } }
+    else { for (i = to - n; i >= from; i--) if (match_at(t, i, what, n, flags & tomMatchCase)) { hit = i; break; } }
+    SysFreeString(t);
+    if (hit < 0) return S_FALSE;
+    range_set(r, hit, hit + n);
+    if (length) *length = n;
+    return S_OK;
+}
+
+/* GetPoint: where the text of the range is, from EM_POSFROMCHAR. Revit stretches its text bitmap into this */
+static HRESULT point_emul(ITextRange *r, LONG type, LONG *x, LONG *y)
+{
+    LONG s, e, pos, line, h = 0, next;
+    POINTL pt = {0, 0}, nx = {0, 0};
+    void *ts;
+    if (!(ts = rx_ts_of(r)) || !range_se(r, &s, &e)) return E_NOTIMPL;
+    pos = (type & tomStart) ? s : e;
+    ts_send(ts, EM_POSFROMCHAR, (WPARAM)&pt, pos);
+    if (type & TA_RIGHT) {   /* Microsoft: the right edge of the character at pos (Revit asks for 0..len-1) */
+        POINTL pr = {0, 0};
+        LONG len = (LONG)ts_send(ts, WM_GETTEXTLENGTH, 0, 0);
+        if (pos < len && line_of(ts, pos + 1) == line_of(ts, pos)) {
+            ts_send(ts, EM_POSFROMCHAR, (WPARAM)&pr, pos + 1);
+            if (pr.x > pt.x) pt.x = pr.x;
+        }
+    }
+    if (type & (TA_BOTTOM | TA_BASELINE)) {   /* bottom (baseline taken as bottom): top of the next line, else a line height */
+        line = line_of(ts, pos);
+        if ((next = line_start(ts, line + 1)) > 0) { ts_send(ts, EM_POSFROMCHAR, (WPARAM)&nx, next); h = nx.y - pt.y; }
+        if (h <= 0 && line > 0) { POINTL pv = {0, 0}; ts_send(ts, EM_POSFROMCHAR, (WPARAM)&pv, line_start(ts, line - 1)); h = pt.y - pv.y; }
+        if (h <= 0) {   /* one line: the height Wine gives this font, in twips scaled by dpi and zoom */
+            ITextFont *f = NULL;
+            float sz = 0;
+            BSTR fn = NULL;
+            LONG bold = 0;
+            LRESULT zn = 0, zd = 0;
+            int num, den;
+            if (SUCCEEDED(ITextRange_GetFont(r, &f)) && f) {
+                ITextFont_GetSize(f, &sz); ITextFont_GetName(f, &fn); ITextFont_GetBold(f, &bold); ITextFont_Release(f);
+            }
+            ts_send(ts, EM_GETZOOM, (WPARAM)&zn, (LPARAM)&zd);
+            num = (int)zn; den = (int)zd;
+            if (num <= 0 || den <= 0) num = den = 1;
+            if (sz > 0 && sz < 2000) {
+                HDC dc = GetDC(NULL);
+                TEXTMETRICW tm;
+                int px = MulDiv((int)(sz * 20 + 0.5f), GetDeviceCaps(dc, LOGPIXELSY) * num, 1440 * den);
+                HFONT hf = CreateFontW(-px, 0, 0, 0, bold ? FW_BOLD : FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, fn ? fn : L"Arial");
+                HGDIOBJ old = SelectObject(dc, hf);
+                if (GetTextMetricsW(dc, &tm)) h = tm.tmHeight;
+                SelectObject(dc, old); DeleteObject(hf); ReleaseDC(NULL, dc);
+            }
+            if (fn) SysFreeString(fn);
+        }
+        pt.y += h > 0 ? h : 16;
+    }
+    *x = pt.x; *y = pt.y;
+    return S_OK;
+}
+static HRESULT WINAPI h_getpoint(ITextRange *r, LONG type, LONG *x, LONG *y)
+{
+    HRESULT hr = ORIG(G_getpoint, 0, getpoint_fn)(r, type, x, y);
+    return G_getpoint.on && hr == E_NOTIMPL && x && y ? point_emul(r, type, x, y) : hr;
+}
+static HRESULT WINAPI h_sel_getpoint(ITextRange *r, LONG type, LONG *x, LONG *y)
+{
+    HRESULT hr = ORIG(G_sel_getpoint, 0, getpoint_fn)(r, type, x, y);
+    return G_sel_getpoint.on && hr == E_NOTIMPL && x && y ? point_emul(r, type, x, y) : hr;
+}
+
+static HRESULT WINAPI h_new(ITextDocument *d)   /* an empty story */
+{
+    HRESULT hr = ORIG(G_new, 0, docnew_fn)(d);
+    ITextRange *r = NULL;
+    LONG len = 0;
+    if (!G_new.on || hr != E_NOTIMPL) return hr;
+    if (FAILED(hr = ITextDocument_Range(d, 0, 0, &r)) || !r) return FAILED(hr) ? hr : E_FAIL;
+    ITextRange_GetStoryLength(r, &len);
+    ITextRange_SetEnd(r, len);
+    hr = ITextRange_SetText(r, NULL);
+    ITextRange_Release(r);
+    return SUCCEEDED(hr) ? S_OK : hr;
+}
+
+static void rx_one(struct rx_group *g, void *slot, void *hook) { rx_add(g, slot, hook); rx_group_install(g); }
+
 static void rx_install_groups(void)
 {
     ITextRangeVtbl *rv = vt_range;
+    ITextSelectionVtbl *sv = vt_sel;
+    ITextDocumentVtbl *dv = vt_doc;
+    rx_one(&G_expand, &rv->Expand, (void *)h_expand);
+    rx_one(&G_move, &rv->Move, (void *)h_move);
+    rx_one(&G_movestart, &rv->MoveStart, (void *)h_movestart);
+    rx_one(&G_moveend, &rv->MoveEnd, (void *)h_moveend);
+    rx_one(&G_getindex, &rv->GetIndex, (void *)h_getindex);
+    rx_one(&G_setindex, &rv->SetIndex, (void *)h_setindex);
+    rx_one(&G_findtext, &rv->FindText, (void *)h_findtext);
+    rx_one(&G_getpoint, &rv->GetPoint, (void *)h_getpoint);
+    rx_one(&G_sel_getpoint, &sv->GetPoint, (void *)h_sel_getpoint);
+    rx_one(&G_new, &dv->New, (void *)h_new);
     if (rx_test) {
         G_test.name = "test";
         rx_add(&G_test, &rv->GetStoryLength, (void *)t_story_length);
