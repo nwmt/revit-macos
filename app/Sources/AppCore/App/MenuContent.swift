@@ -14,7 +14,8 @@ public struct MenuContent: Equatable {
         let bottles = (status?.bottles ?? []).compactMap { b in
             b.yearNumber.map { BottleItem(title: "Revit \($0) · \(b.name)", year: $0, bottle: b.name, running: b.running,
                                          pids: b.revitPids, starting: starting.contains(b.name),
-                                         recent: Array((recent[b.name] ?? []).filter { $0.path != nil }.prefix(5))) }
+                                         recent: b.ready ? Array((recent[b.name] ?? []).filter { $0.path != nil }.prefix(5)) : [],
+                                         ready: b.ready) }
         }
         var m = MenuContent(bottles: bottles, activity: activity(status: status, watched: watched, failure: failure), changesEnabled: !busy)
         switch trackpad {
@@ -100,6 +101,7 @@ public struct BottleItem: Equatable, Sendable {
     public var pids: [Int32] = []
     public var starting = false
     public var recent: [RecentFile] = []
+    public var ready = true                 // false: its install did not finish, so nothing starts Revit from here
 }
 
 public struct Activity: Equatable, Sendable {

@@ -39,6 +39,23 @@ func data(_ s: String) -> Data { Data(s.utf8) }
     #expect(s.bottles[0].revitPids.isEmpty)   // an older engine: no revit_pids
 }
 
+@Test func msls31NeededAndReadyDecode() throws {
+    let head = #"{"crossover":{"found":true,"path":"/x","version":"26.3.0","supported":true},"rosetta":true,"msls31":false,"busy":{"busy":false,"command":"","run_id":"","pid":"","pid_start":"","pgid":"","ctx":""},"#
+    let s = try EngineStatus.decode(data(head + #""bottles":[{"name":"a","year":"2020","revit":true,"running":false,"addins":[],"ready":false},{"name":"b","year":"2024","revit":true,"running":false,"addins":[],"ready":true}],"msls31_needed":{"2020":false,"2024":true}}"#))
+    #expect(s.msls31Needed == ["2020": false, "2024": true])
+    #expect(!s.bottles[0].ready); #expect(s.bottles[1].ready)
+    let old = try EngineStatus.decode(data(head + #""bottles":[{"name":"a","year":"2020","revit":true,"running":false,"addins":[]}]}"#))
+    #expect(old.msls31Needed == nil); #expect(old.bottles[0].ready)   // an older engine: asks as before, every bottle ready
+}
+
+@Test func anUnfinishedBottleHasNothingToStart() throws {
+    let head = #"{"crossover":{"found":true,"path":"/x","version":"26.3.0","supported":true},"rosetta":true,"msls31":false,"busy":{"busy":false,"command":"","run_id":"","pid":"","pid_start":"","pgid":"","ctx":""},"#
+    let s = try EngineStatus.decode(data(head + #""bottles":[{"name":"rvt2020-a","year":"2020","revit":true,"running":false,"addins":[],"ready":false}]}"#))
+    let m = MenuContent.make(status: s, watched: nil, failure: nil, busy: false,
+                             recent: ["rvt2020-a": [RecentFile(name: "a.rvt", kind: "rvt", where: "x", path: "/x/a.rvt")]])
+    #expect(m.bottles.count == 1); #expect(!m.bottles[0].ready); #expect(m.bottles[0].recent.isEmpty)
+}
+
 @Test func installerInfoDecodes() throws {
     let i = try JSONDecoder.engine.decode(InstallerInfo.self, from: data(#"{"year": "2025", "kind": "create-installer", "complete": false, "downloadable": true, "missing": ["RVT_2025_B_002_002.7z"], "problem": "", "files": [{"name": "Create_Installer_RVT_2025_5_English_WIN64.exe", "check": "unknown"}]}"#))
     #expect(i.year == "2025"); #expect(i.kind == "create-installer"); #expect(i.downloadable); #expect(i.missing == ["RVT_2025_B_002_002.7z"])

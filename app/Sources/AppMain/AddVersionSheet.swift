@@ -92,10 +92,11 @@ struct AddVersionSheet: View {
         case .tools:
             heading(String(localized: "Tools"), String(localized: "One click each."))
             if let m = wizard.macChecks { macProblems(m) }
-            ForEach([WizardRow.rosetta, .crossover, .msls31], id: \.self) { rowView($0) }
+            ForEach([WizardRow.rosetta, .crossover], id: \.self) { rowView($0) }
         case .installer:
             heading(String(localized: "Revit installer"), String(localized: "The folder with your Revit installer from your Autodesk Account. It is only read."))
             rowView(.installer)
+            if wizard.asksMsls31 { rowView(.msls31) }   // only the years whose install needs it
         case .check:
             heading(String(localized: "Check"), String(localized: "What the install needs, checked first. Nothing changes."))
             rowView(.check)

@@ -6,11 +6,11 @@ import Testing
 
 /// A status --json answer with the wizard's facts.
 func wizardStatus(rosetta: Bool = true, found: Bool = true, version: String = "26.3.0", supported: Bool = true, msls31: Bool = true,
-                  bottles: [String] = [], busy: Bool = false) -> EngineOutput {
+                  bottles: [String] = [], busy: Bool = false, needed: String? = nil) -> EngineOutput {
     let b = bottles.map { #"{"name":"\#($0)","year":"2025","revit":true,"running":false,"addins":[]}"# }.joined(separator: ",")
     let json = """
     {"crossover":{"found":\(found),"path":"/x","version":"\(version)","supported":\(supported)},"rosetta":\(rosetta),"msls31":\(msls31),\
-    "busy":{"busy":\(busy),"command":"\(busy ? "install.sh 2026 rvt2026-a" : "")","run_id":"","pid":"","pid_start":"","pgid":"","ctx":""},"bottles":[\(b)]}
+    "busy":{"busy":\(busy),"command":"\(busy ? "install.sh 2026 rvt2026-a" : "")","run_id":"","pid":"","pid_start":"","pgid":"","ctx":""},"bottles":[\(b)]\(needed.map { #","msls31_needed":\#($0)"# } ?? "")}
     """
     return EngineOutput(stdout: Data(json.utf8), stderr: "", exitCode: 0)
 }
@@ -47,15 +47,61 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         await w.status(wizardStatus(rosetta: false))
         #expect(w.wizard.firstOpen == .rosetta); #expect(w.wizard.state(.rosetta) == .open)
         await w.status(wizardStatus(msls31: false))
-        #expect(w.wizard.firstOpen == .msls31)
+        #expect(w.wizard.firstOpen == .installer)   // msls31.dll is asked for after the installer, by its year
         if case .done = w.wizard.state(.crossover) {} else { Issue.record("crossover not done") }
         await w.status(wizardStatus(version: "25.1.0", supported: false, msls31: false))
         #expect(w.wizard.state(.crossover) == .warning("CrossOver 25.1.0: this app is tested with CrossOver 26"))
-        #expect(w.wizard.firstOpen == .msls31)
+        #expect(w.wizard.firstOpen == .installer)
         await w.status(wizardStatus(found: false))
         #expect(w.wizard.firstOpen == .crossover)
         await w.status(wizardStatus())
         #expect(w.wizard.firstOpen == .installer); #expect(w.wizard.state(.check) == .waiting); #expect(w.wizard.state(.install) == .waiting)
+    }
+
+    static let needed = #"{"2020":false,"2024":true,"2027":false}"#
+
+    func pick(_ w: WizardHarness, _ year: Int) async {
+        let p = "/tmp/Revit \(year)"
+        let find = okInstaller.replacingOccurrences(of: #""year": "2025""#, with: #""year": "\#(year)""#)
+        await w.h.fake.set(query: ["find-installer", p, "--json"], out(find))
+        await w.h.fake.set(query: ["link-installer", String(year), p], out("Revit \(year) installer: \(p)\n"))
+        await w.wizard.chooseInstaller(URL(fileURLWithPath: p))
+    }
+
+    @Test(arguments: [2020, 2027]) func aWineTextYearNeedsNoMsls31(_ year: Int) async {
+        let w = WizardHarness()
+        await w.status(wizardStatus(msls31: false, needed: Self.needed))
+        await pick(w, year)
+        #expect(!w.wizard.asksMsls31); #expect(w.wizard.passed(.installer))
+        #expect(w.wizard.firstOpen == .check)
+        await w.wizard.runCheck()
+        #expect(await w.h.fake.started.last?.contains("check") == true)
+        #expect(await w.h.fake.started.last?.contains(String(year)) == true)
+    }
+
+    @Test func year2024WaitsForMsls31() async {
+        let w = WizardHarness()
+        await w.status(wizardStatus(msls31: false, needed: Self.needed))
+        await pick(w, 2024)
+        #expect(w.wizard.asksMsls31); #expect(!w.wizard.passed(.installer))
+        #expect(w.wizard.firstOpen == .msls31); #expect(w.wizard.state(.check) == .waiting)
+        await w.wizard.runCheck()
+        #expect(await w.h.fake.started.isEmpty)   // no check without the file
+    }
+
+    @Test func anOlderEngineAsksMsls31For2020() async {
+        let w = WizardHarness()
+        await w.status(wizardStatus(msls31: false))
+        await pick(w, 2020)
+        #expect(w.wizard.asksMsls31); #expect(w.wizard.firstOpen == .msls31); #expect(!w.wizard.passed(.installer))
+    }
+
+    @Test func switchingYearsFollowsTheFile() async {
+        let w = WizardHarness()
+        await w.status(wizardStatus(msls31: false, needed: Self.needed))
+        await pick(w, 2020); #expect(!w.wizard.asksMsls31); #expect(w.wizard.passed(.installer))
+        await pick(w, 2024); #expect(w.wizard.asksMsls31); #expect(!w.wizard.passed(.installer))
+        await pick(w, 2020); #expect(!w.wizard.asksMsls31); #expect(w.wizard.passed(.installer))
     }
 
     @Test func installRosettaCallsTheSystemAndRefreshes() async {

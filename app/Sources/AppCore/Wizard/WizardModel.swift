@@ -1,11 +1,11 @@
-// The Add Revit sheet (first run too): This Mac, the tools (Rosetta, CrossOver, msls31.dll), the installer folder, the
-// check, the install. Every row reads the engine's status or answer; a check counts only for the inputs it checked
+// The Add Revit sheet (first run too): This Mac, the tools (Rosetta, CrossOver), the installer folder (then msls31.dll,
+// for a year that needs it), the check, the install. Every row reads the engine's status or answer; a check counts only for the inputs it checked
 // (year, folder, bottle name, source choice), and install needs a passed check of the current inputs. One showing of
 // the sheet is one session: reset() starts the next, and an answer that comes after it changes nothing.
 import Foundation
 import Observation
 
-public enum WizardRow: CaseIterable, Sendable { case rosetta, crossover, msls31, installer, check, install }
+public enum WizardRow: CaseIterable, Sendable { case rosetta, crossover, installer, msls31, check, install }
 
 public enum RowState: Equatable, Sendable { case done(String), warning(String), open, waiting, working, failed(String) }
 
@@ -54,8 +54,8 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
         func ok(_ r: WizardRow) -> Bool { switch state(r) { case .done, .warning: true; default: false } }
         switch step {
         case .mac: return macChecks != nil || macError != nil
-        case .tools: return ok(.rosetta) && ok(.crossover) && ok(.msls31)
-        case .installer: return ok(.installer)
+        case .tools: return ok(.rosetta) && ok(.crossover)
+        case .installer: return ok(.installer) && (!asksMsls31 || ok(.msls31))
         case .check: return ok(.check)
         case .install: return installCtx != nil
         }
@@ -101,10 +101,19 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
         }
     }
 
-    /// The first row that is open or failed; a warning counts as done.
+    /// The first row shown that is open or failed; a warning counts as done.
     public var firstOpen: WizardRow? {
-        WizardRow.allCases.first { switch state($0) { case .open, .failed: true; default: false } }
+        WizardRow.allCases.first { r in
+            guard r != .msls31 || asksMsls31 else { return false }
+            switch state(r) { case .open, .failed: return true; default: return false }
+        }
     }
+
+    /// Whether the install of this year asks for msls31.dll; an engine that does not say: yes, as before.
+    public func needsMsls31(year: Int) -> Bool { app.status?.msls31Needed?[String(year)] ?? true }
+    /// The msls31.dll row is shown: an installer is chosen and its year needs the file.
+    public var asksMsls31: Bool { installer.map { needsMsls31(year: $0.year) } ?? false }
+    private var msls31Ready: Bool { !asksMsls31 || app.status?.msls31 == true }
 
     public var busyText: String? { app.busyText }
     public var checkWarnings: [String] { currentOutcome()?.warnings ?? [] }
@@ -118,7 +127,7 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
     }
 
     private func checkState() -> RowState {
-        guard installer != nil, nameOK else { return .waiting }
+        guard installer != nil, nameOK, msls31Ready else { return .waiting }
         if let ctx = checkCtx, checkKey == currentKey, let w = app.watched, w.ctx == ctx, w.phase == .running || w.phase == .finishing {
             return .working
         }
@@ -225,7 +234,7 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
     }
 
     public func runCheck() async {
-        guard let i = installer, nameOK, let key = currentKey else { return }
+        guard let i = installer, nameOK, msls31Ready, let key = currentKey else { return }
         let my = session
         forgetCheck()
         checkKey = key

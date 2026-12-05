@@ -56,6 +56,8 @@ struct BottleMenu: View {
             Button("Show Revit") { RevitActions.show(item.pids) }
         } else if item.starting {
             Button("Starting…") {}.disabled(true)
+        } else if !item.ready {
+            Button("Install did not finish") {}.disabled(true)
         } else {
             Button("Open Revit") { Task { await RevitActions.open(app: app, env: env, year: item.year, bottle: item.bottle) } }
         }
@@ -67,7 +69,7 @@ struct BottleMenu: View {
             }
         }
         let viewer = AppLinks.viewerApp(year: item.year, bottle: item.bottle, home: home)
-        if !item.running, !item.starting, FileManager.default.fileExists(atPath: viewer.path) {
+        if item.ready, !item.running, !item.starting, FileManager.default.fileExists(atPath: viewer.path) {
             Button("Open Revit Viewer") { Task { await RevitActions.open(app: app, env: env, year: item.year, bottle: item.bottle, viewer: true) } }
                 .disabled(!changes)
         }

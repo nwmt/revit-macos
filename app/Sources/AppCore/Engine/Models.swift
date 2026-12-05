@@ -22,8 +22,9 @@ public struct EngineStatus: Decodable, Equatable, Sendable {
     public let restorePoints: [RestorePoint]   // of bottles that are gone too; [] from an older engine
     public let restoreLeftovers: [String]  // bottle names with files of a restore point cut short; [] from an older engine
     public let shimsNow: String?           // the shims a rebuild would take
+    public let msls31Needed: [String: Bool]?   // by year: whether its install asks for msls31.dll; nil from an older engine
 
-    enum CodingKeys: String, CodingKey { case crossover, rosetta, msls31, busy, app, bottles, restorePoints, restoreLeftovers, shimsNow }
+    enum CodingKeys: String, CodingKey { case crossover, rosetta, msls31, busy, app, bottles, restorePoints, restoreLeftovers, shimsNow, msls31Needed }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -33,6 +34,7 @@ public struct EngineStatus: Decodable, Equatable, Sendable {
         restorePoints = try c.decodeIfPresent([RestorePoint].self, forKey: .restorePoints) ?? []
         restoreLeftovers = try c.decodeIfPresent([String].self, forKey: .restoreLeftovers) ?? []
         shimsNow = try c.decodeIfPresent(String.self, forKey: .shimsNow)
+        msls31Needed = try c.decodeIfPresent([String: Bool].self, forKey: .msls31Needed)
     }
 
     public static func decode(_ data: Data) throws -> EngineStatus { try JSONDecoder.engine.decode(EngineStatus.self, from: data) }
@@ -69,17 +71,18 @@ public struct Bottle: Decodable, Equatable, Sendable {
     public let settings: [String: String]   // retina, keys, theme, steel, gdrive: a key only where the profile has the step
     public let built: Built?                // the newest install that ended; nil: no record says
     public let gdrive: GDriveState?
+    public let ready: Bool                  // false: its install did not finish (no launchers); true from an older engine
     public var yearNumber: Int? { Int(year) }
 
     public init(name: String, year: String, revit: Bool, running: Bool, revitPids: [Int32] = [], addins: [String],
                 themeMode: String = "", support: Support? = nil, settings: [String: String] = [:], built: Built? = nil,
-                gdrive: GDriveState? = nil) {
+                gdrive: GDriveState? = nil, ready: Bool = true) {
         self.name = name; self.year = year; self.revit = revit; self.running = running; self.revitPids = revitPids
         self.addins = addins; self.themeMode = themeMode; self.support = support; self.settings = settings
-        self.built = built; self.gdrive = gdrive
+        self.built = built; self.gdrive = gdrive; self.ready = ready
     }
 
-    enum CodingKeys: String, CodingKey { case name, year, revit, running, revitPids, addins, themeMode, support, settings, built, gdrive }
+    enum CodingKeys: String, CodingKey { case name, year, revit, running, revitPids, addins, themeMode, support, settings, built, gdrive, ready }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -91,7 +94,8 @@ public struct Bottle: Decodable, Equatable, Sendable {
                   support: try c.decodeIfPresent(Support.self, forKey: .support),
                   settings: try c.decodeIfPresent([String: String].self, forKey: .settings) ?? [:],
                   built: try c.decodeIfPresent(Built.self, forKey: .built),
-                  gdrive: try? c.decodeIfPresent(GDriveState.self, forKey: .gdrive))
+                  gdrive: try? c.decodeIfPresent(GDriveState.self, forKey: .gdrive),
+                  ready: try c.decodeIfPresent(Bool.self, forKey: .ready) ?? true)
     }
 }
 
