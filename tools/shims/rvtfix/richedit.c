@@ -208,12 +208,16 @@ static BOOL rx_group_install(struct rx_group *g)
     if (made == g->n) {
         for (; written < g->n; written++) {
             if (g == &G_test && rx_fail == written + 1) break;
-            g->slot[written][0] = g->hook[written];
+            /* only over the value checked above: a hook someone else put there since stays theirs */
+            if (InterlockedCompareExchangePointer(g->slot[written], g->hook[written], g->orig[written]) != g->orig[written]) {
+                trace("richedit: group %s: slot %d changed under us\n", g->name, written);
+                break;
+            }
             if (g == &G_test && written == 0) rx_test_barrier();
         }
     }
     if (written < g->n)
-        for (i = 0; i < written; i++) g->slot[i][0] = g->orig[i];
+        for (i = 0; i < written; i++) InterlockedCompareExchangePointer(g->slot[i], g->orig[i], g->hook[i]);
     else
         InterlockedExchange(&g->on, 1);
     for (i = made - 1; i >= 0; i--) VirtualProtect(g->slot[i], sizeof(void *), old[i], &old[i]);
@@ -275,7 +279,7 @@ static LONG para_start(const WCHAR *t, LONG pos) { while (pos > 0 && t[pos - 1] 
 static LONG para_next(const WCHAR *t, LONG len, LONG pos) { while (pos < len && t[pos] != L'\r') pos++; return pos < len ? pos + 1 : len; }
 
 /* character format of the character at i, for runs of the same format (tomCharFormat) */
-typedef struct { BSTR name; float size; LONG bold, italic, under, color, strike, sup, sub; } fmt_key;
+typedef struct { BSTR name; float size, position; LONG bold, italic, under, color, back, strike, sup, sub, hidden, prot, lang, weight; } fmt_key;
 static BOOL fmt_at(ITextRange *dup, LONG i, fmt_key *k)
 {
     ITextFont *f = NULL;
@@ -284,13 +288,16 @@ static BOOL fmt_at(ITextRange *dup, LONG i, fmt_key *k)
     ITextFont_GetName(f, &k->name); ITextFont_GetSize(f, &k->size); ITextFont_GetBold(f, &k->bold);
     ITextFont_GetItalic(f, &k->italic); ITextFont_GetUnderline(f, &k->under); ITextFont_GetForeColor(f, &k->color);
     ITextFont_GetStrikeThrough(f, &k->strike); ITextFont_GetSuperscript(f, &k->sup); ITextFont_GetSubscript(f, &k->sub);
+    ITextFont_GetBackColor(f, &k->back); ITextFont_GetHidden(f, &k->hidden); ITextFont_GetProtected(f, &k->prot);
+    ITextFont_GetLanguageID(f, &k->lang); ITextFont_GetWeight(f, &k->weight); ITextFont_GetPosition(f, &k->position);
     ITextFont_Release(f);
     return TRUE;
 }
 static BOOL fmt_same(const fmt_key *a, const fmt_key *b)
 {
     return a->size == b->size && a->bold == b->bold && a->italic == b->italic && a->under == b->under && a->color == b->color &&
-           a->strike == b->strike && a->sup == b->sup && a->sub == b->sub &&
+           a->strike == b->strike && a->sup == b->sup && a->sub == b->sub && a->back == b->back && a->hidden == b->hidden &&
+           a->prot == b->prot && a->lang == b->lang && a->weight == b->weight && a->position == b->position &&
            ((!a->name && !b->name) || (a->name && b->name && !lstrcmpW(a->name, b->name)));
 }
 static void fmt_free(fmt_key *k) { if (k->name) SysFreeString(k->name); k->name = NULL; }
@@ -372,6 +379,38 @@ static LONG step(ITextRange *r, LONG unit, LONG pos, BOOL forward, const WCHAR *
     }
 }
 
+static BOOL fmt_edge(ITextRange *dup, LONG pos, LONG len)   /* a char format run starts or ends at pos */
+{
+    fmt_key a, b;
+    BOOL same;
+    if (pos <= 0 || pos >= len) return TRUE;
+    if (!fmt_at(dup, pos - 1, &a)) return TRUE;
+    if (!fmt_at(dup, pos, &b)) { fmt_free(&a); return TRUE; }
+    same = fmt_same(&a, &b);
+    fmt_free(&a); fmt_free(&b);
+    return !same;
+}
+
+/* a non-empty range collapsed for Move: pos to the unit boundary in the direction of motion (TOM: this is one unit) */
+static LONG to_edge(ITextRange *r, LONG unit, LONG pos, BOOL forward, const WCHAR *t, LONG len, ITextRange *dup)
+{
+    void *ts;
+    LONG p;
+    switch (unit) {
+    case tomParagraph:
+        if (pos == 0 || pos >= len || t[pos - 1] == L'\r') return pos;
+        if (!forward) return para_start(t, pos);
+        p = para_next(t, len, pos);
+        return p < len ? p : pos;   /* no paragraph after the final mark */
+    case tomLine:
+        if (!(ts = rx_ts_of(r)) || line_start(ts, line_of(ts, pos)) == pos) return pos;
+        if (!forward) return (p = line_start(ts, line_of(ts, pos))) >= 0 ? p : pos;
+        return (p = line_start(ts, line_of(ts, pos) + 1)) > pos ? p : pos;
+    default:   /* tomCharFormat */
+        return fmt_edge(dup, pos, len) ? pos : run_edge(dup, pos, len, forward);
+    }
+}
+
 /* which: 0 Move (collapse, then move), 1 MoveStart, 2 MoveEnd */
 static HRESULT move_unit(ITextRange *r, LONG unit, LONG count, LONG *delta, int which)
 {
@@ -380,22 +419,18 @@ static HRESULT move_unit(ITextRange *r, LONG unit, LONG count, LONG *delta, int 
     ITextRange *dup = NULL;
     BOOL forward = count > 0;
     if (delta) *delta = 0;
+    if (!count) return S_FALSE;   /* TOM: Count 0 leaves the range as it is */
     if (!range_se(r, &s, &e)) return E_FAIL;
     if (unit == tomParagraph) { if (!(t = story_text(r, &len))) return E_FAIL; }
     else if (FAILED(ITextRange_GetStoryLength(r, &len))) return E_FAIL;
     if (unit == tomCharFormat && (FAILED(ITextRange_GetDuplicate(r, &dup)) || !dup)) { SysFreeString(t); return E_FAIL; }
+    s = max(0, min(s, len)); e = max(s, min(e, len));   /* the text may have changed under a range held for long */
     pos = which == 1 ? s : which == 2 ? e : (forward ? e : s);
-    if (which == 0 && unit == tomParagraph && forward) {   /* no paragraph after the one the final mark ends */
-        while (c < count) { p = para_next(t, len, pos); if (p >= len) break; pos = p; c++; }
-    } else {
-        void *ts;
-        if (which == 0 && unit != tomParagraph && e > s && count) {
-            c = 1;   /* collapsing a non-empty range counts as one unit; forward by line it ends at a line start */
-            if (forward && unit == tomLine && (ts = rx_ts_of(r)) && line_start(ts, line_of(ts, pos)) != pos &&
-                (p = line_start(ts, line_of(ts, pos) + 1)) > pos)
-                pos = p;
-        }
-        while (c < (forward ? count : -count)) { p = step(r, unit, pos, forward, t, len, dup); if (p == pos) break; pos = p; c++; }
+    if (which == 0 && e > s) { pos = to_edge(r, unit, pos, forward, t, len, dup); c = 1; }
+    while (c < (forward ? count : -count)) {
+        p = step(r, unit, pos, forward, t, len, dup);
+        if (p == pos || (which == 0 && unit == tomParagraph && forward && p >= len)) break;   /* no paragraph after the final mark */
+        pos = p; c++;
     }
     if (t) SysFreeString(t);
     if (dup) ITextRange_Release(dup);
@@ -705,7 +740,7 @@ static void tmp_drop(struct rx_tmp *t)   /* tmp_lock held exclusive */
     if (t->name) SysFreeString(t->name);
     *t = tmps[--ntmp];
 }
-static void tmp_mark(ITextFont *f)
+static BOOL tmp_mark(ITextFont *f)   /* FALSE: no memory for the shadow */
 {
     struct rx_tmp *t;
     AcquireSRWLockExclusive(&tmp_lock);
@@ -723,6 +758,7 @@ static void tmp_mark(ITextFont *f)
         t->font = f;
     }
     ReleaseSRWLockExclusive(&tmp_lock);
+    return t != NULL;
 }
 static BOOL tmp_unmark(ITextFont *f)   /* TRUE if it was marked */
 {
@@ -816,7 +852,7 @@ static HRESULT WINAPI hf_Reset(ITextFont *f, LONG v)
 {
     if (!G_font.on) return FORIG(S_Reset, HRESULT (WINAPI *)(ITextFont *, LONG))(f, v);
     if (v == tomApplyTmp) {
-        if (rx_owned(rx_ts_of_font(f))) { tmp_mark(f); return S_OK; }
+        if (rx_owned(rx_ts_of_font(f))) return tmp_mark(f) ? S_OK : E_OUTOFMEMORY;
     } else if (tmp_marked(f)) {
         if (v == tomApplyNow) return S_OK;   /* the shadow stays out of the text */
         tmp_unmark(f);
@@ -827,8 +863,8 @@ static HRESULT WINAPI hf_Reset(ITextFont *f, LONG v)
 static ULONG WINAPI hf_Release(ITextFont *f)   /* the mark goes with the last reference, before the address is reused */
 {
     ULONG n;
-    if (!G_font.on || !ntmp) return FORIG(S_Release, ULONG (WINAPI *)(ITextFont *))(f);
-    AcquireSRWLockExclusive(&tmp_lock);
+    if (!G_font.on) return FORIG(S_Release, ULONG (WINAPI *)(ITextFont *))(f);
+    AcquireSRWLockExclusive(&tmp_lock);   /* always: a font marked by another thread between a check and the free */
     n = FORIG(S_Release, ULONG (WINAPI *)(ITextFont *))(f);
     if (!n) { struct rx_tmp *t = tmp_find(f); if (t) tmp_drop(t); }
     ReleaseSRWLockExclusive(&tmp_lock);
@@ -837,12 +873,12 @@ static ULONG WINAPI hf_Release(ITextFont *f)   /* the mark goes with the last re
 
 static HRESULT WINAPI hf_RangeSetFont(ITextRange *r, ITextFont *f)   /* the end of the sequence: nothing written */
 {
-    if (G_font.on && f && tmp_unmark(f)) return S_OK;
+    if (G_font.on && f && tmp_marked(f) && rx_owned(rx_ts_of(r)) && tmp_unmark(f)) return S_OK;
     return FORIG(S_RangeSetFont, HRESULT (WINAPI *)(ITextRange *, ITextFont *))(r, f);
 }
 static HRESULT WINAPI hf_SelSetFont(ITextRange *r, ITextFont *f)
 {
-    if (G_font.on && f && tmp_unmark(f)) return S_OK;
+    if (G_font.on && f && tmp_marked(f) && rx_owned(rx_ts_of(r)) && tmp_unmark(f)) return S_OK;
     return FORIG(S_SelSetFont, HRESULT (WINAPI *)(ITextRange *, ITextFont *))(r, f);
 }
 
@@ -979,15 +1015,16 @@ static HRESULT WINAPI hook_cts(IUnknown *outer, void *host, IUnknown **out)
     void *ts = NULL;
     if (!InterlockedExchange(&rx_called, 1)) log_caller(ret);
     if (FAILED(hr) || !out || !*out) return hr;
-    if (FAILED(IUnknown_QueryInterface(*out, &rx_IID_ITextServices, &ts)) || !ts) return hr;
-    rx_own(ts);
-    if (rx_tls != TLS_OUT_OF_INDEXES && !TlsGetValue(rx_tls)) {   /* Wine may call back into us while we install */
+    /* Wine may call back into us (an aggregating outer object, a document made while we install): nested calls and a
+     * thread whose guard cannot be set get Wine's answer only */
+    if (rx_tls == TLS_OUT_OF_INDEXES || TlsGetValue(rx_tls) || !TlsSetValue(rx_tls, (void *)1)) return hr;
+    if (SUCCEEDED(IUnknown_QueryInterface(*out, &rx_IID_ITextServices, &ts)) && ts) {
         struct rx_first first = {*out, ts};
-        TlsSetValue(rx_tls, (void *)1);
+        rx_own(ts);
         InitOnceExecuteOnce(&rx_once, rx_install, &first, NULL);
-        TlsSetValue(rx_tls, NULL);
+        IUnknown_Release((IUnknown *)ts);
     }
-    IUnknown_Release((IUnknown *)ts);
+    TlsSetValue(rx_tls, NULL);
     return hr;
 }
 
