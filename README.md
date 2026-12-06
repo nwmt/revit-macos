@@ -34,9 +34,9 @@ fast Windows PC ([benchmarks](docs/benchmarks.md)).
 - Rosetta 2. If it is missing, `./revit install` tells you the command.
 - [Homebrew](https://brew.sh). The install steps below set it up.
 - Your own Revit license and installer from your Autodesk Account.
-- Revit 2021 and 2023–2025 only: one file from a 64-bit Windows 7 or 10 PC with a Windows license:
+- Revit 2021, 2023 and 2024 only: one file from a 64-bit Windows 7 or 10 PC with a Windows license:
   `C:\Windows\System32\msls31.dll`. A USB stick or an email to yourself brings it to the Mac; where it goes:
-  [installers/README.md](installers/README.md#extra-files). Revit 2020, 2026 and 2027 use no Windows files for text.
+  [installers/README.md](installers/README.md#extra-files). A new install of Revit 2020 or 2025–2027 uses no Windows files for text.
 
 ## Install
 
