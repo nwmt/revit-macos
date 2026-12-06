@@ -268,7 +268,8 @@ def pe_forwards_to(path, dll):
 def wine_text_problems(bottle, revit_dir, names):
     """In a bottle whose text runs on Wine's own RichEdit: each of names (riched20, msls31, …) that is not Wine's, as
     (name, where). system32: absent or Wine's builtin; the Revit folder: absent; no DllOverrides entry for it (by name,
-    *name or a full path), neither for Revit.exe nor for the bottle."""
+    *name or a full path) that asks for a native file only, neither for Revit.exe nor for the bottle (builtin, and
+    native with builtin as the fallback, are fine: with no native file they load Wine's)."""
     out = []
     s32 = os.path.join(bottle, "drive_c", "windows", "system32")
     for n in names:
@@ -280,10 +281,12 @@ def wine_text_problems(bottle, revit_dir, names):
     reg = read_reg(os.path.join(bottle, "user.reg"))
     for key, where in (("software\\wine\\appdefaults\\revit.exe\\dlloverrides", "AppDefaults\\Revit.exe\\DllOverrides"),
                        ("software\\wine\\dlloverrides", "DllOverrides")):
-        for v in reg.get(key, {}):
+        for v, (_, val) in reg.get(key, {}).items():
             base = re.split(r"[\\/]", v.lstrip("*"))[-1]
             base = base[:-4] if base.endswith(".dll") else base
-            if base in names:
+            # CrossOver's own bottle template sets riched20 and riched32 to "native, builtin": harmless while no native
+            # file is there, and the file rules above say none is. "native" alone, "disabled" and the like are not
+            if base in names and re.sub(r"\s", "", str(val).lower()) not in ("builtin", "native,builtin", "builtin,native"):
                 out.append((base, where))
     return out
 

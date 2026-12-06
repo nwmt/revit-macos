@@ -283,13 +283,21 @@ class WineText(Tmp):
         b, rd = self.bottle()
         self.assertEqual(br.wine_text_problems(b, rd, self.NAMES), [])
 
+    def test_crossover_template_overrides_are_fine(self):
+        b, rd = self.bottle()
+        self.write("b/user.reg", b'WINE REGISTRY Version 2\n[Software\\\\Wine\\\\DllOverrides] 1\n"riched20"="native, builtin"\n'
+                   b'"riched32"="native, builtin"\n"usp10"="builtin"\n"msls31"="builtin,native"\n')
+        self.assertEqual(br.wine_text_problems(b, rd, self.NAMES), [])
+        self.write("b/user.reg", b'WINE REGISTRY Version 2\n[Software\\\\Wine\\\\DllOverrides] 1\n"riched20"="disabled"\n')
+        self.assertEqual(br.wine_text_problems(b, rd, self.NAMES), [("riched20", "DllOverrides")])
+
     def test_each_rule(self):
         b, rd = self.bottle()
         self.write("b/drive_c/windows/system32/riched20.dll", b"MZ microsoft")
         self.write("b/drive_c/Revit/msls31.dll", b"MZ tlbpin")
         self.write("b/user.reg", b'WINE REGISTRY Version 2\n[Software\\\\Wine\\\\DllOverrides] 1\n"*usp10"="native"\n'
                    b'"C:\\\\x\\\\msftedit.dll"="native"\n"other"="native"\n'
-                   b'[Software\\\\Wine\\\\AppDefaults\\\\Revit.exe\\\\DllOverrides] 1\n"msls31_ms"="native,builtin"\n')
+                   b'[Software\\\\Wine\\\\AppDefaults\\\\Revit.exe\\\\DllOverrides] 1\n"msls31_ms"="native"\n')
         got = sorted(br.wine_text_problems(b, rd, self.NAMES))
         self.assertEqual(got, sorted([("riched20", "system32 (not Wine's builtin)"), ("msls31", "Revit folder"),
                                       ("usp10", "DllOverrides"), ("msftedit", "DllOverrides"),
