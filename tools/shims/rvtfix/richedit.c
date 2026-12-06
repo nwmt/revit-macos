@@ -115,36 +115,85 @@ static void *rx_ts_of_doc(const void *d)
     return (BYTE *)d - doc_off;
 }
 
+/* a quiet read (para_read) running on this thread: its host does not hear the selection go and come back */
+struct quiet { void *ts, *host; BOOL self, dirty; LONG depth; struct quiet *up; };   /* depth: its messages running */
+static DWORD rx_quiet = TLS_OUT_OF_INDEXES;
+
 static LRESULT ts_send(void *ts, UINT msg, WPARAM w, LPARAM l)
 {
     LRESULT res = -1;
+    struct quiet *q = rx_quiet == TLS_OUT_OF_INDEXES ? NULL : TlsGetValue(rx_quiet);
+    if (q && q->ts == ts && !q->depth) q->self = TRUE;   /* the read's own message (not one from inside it): h_send takes the mark */
     return SUCCEEDED(((txsend_fn *)*(void **)ts)[3](ts, msg, w, l, &res)) ? res : -1;
 }
 
 /* ---- our own documents: ITextServices that came out of the hooked CreateTextServices ---- */
 
-struct rx_own_doc { void *ts; float tab; BOOL tab_set; int zn, zd, wn, wd; };   /* zoom: asked, given to Wine */
+/* list levels (ITextPara::SetListLevelIndex): PARAFORMAT2 has no field for them, and Revit reads them back only within
+ * one layout pass. Kept by paragraph start, with the story length: a text that changed since says 0. */
+struct rx_level { LONG cp, len, level; };
+
+/* Revit keeps every text it laid out (tens of thousands after a few PDF exports): found by address in a hash table
+ * (open addressing, linear probing; a removal shifts the records after it back, no tombstones) */
+struct rx_own_doc { void *ts; float tab; BOOL tab_set; int zn, zd, wn, wd;   /* zoom: asked, given to Wine */
+                    struct rx_level *lv; LONG nlv, maxlv;
+                    void *qhost; };   /* the host of a quiet read (para_read); QUIET_NO: none; NULL: not looked for */
 static SRWLOCK own_lock = SRWLOCK_INIT;
 static struct rx_own_doc *own;
-static LONG nown, maxown;
+static LONG nown, maxown;   /* maxown: a power of two, or 0 */
+
+static ULONG own_hash(void *ts) { ULONG_PTR v = (ULONG_PTR)ts >> 4; v ^= v >> 17; v *= 0x9e3779b97f4a7c15ull; return (ULONG)(v >> 32); }
 
 static struct rx_own_doc *own_find(void *ts)   /* own_lock held */
 {
-    LONG i;
-    for (i = 0; i < nown; i++) if (own[i].ts == ts) return &own[i];
+    ULONG i;
+    if (!maxown) return NULL;
+    for (i = own_hash(ts) & (maxown - 1); own[i].ts; i = (i + 1) & (maxown - 1)) if (own[i].ts == ts) return &own[i];
     return NULL;
 }
 
-/* list levels (ITextPara::SetListLevelIndex): PARAFORMAT2 has no field for them, and Revit reads them back only within
- * one layout pass. Kept by document and paragraph start, with the story length: a text that changed since says 0. */
-struct rx_level { void *ts; LONG cp, len, level; };
-static struct rx_level *levels;
-static LONG nlevels, maxlevels;
-
 static void rx_levels_drop(void *ts)   /* own_lock held exclusive */
 {
-    LONG i = 0;
-    while (i < nlevels) if (levels[i].ts == ts) levels[i] = levels[--nlevels]; else i++;
+    struct rx_own_doc *d = own_find(ts);
+    if (d) d->nlv = 0;
+}
+
+static struct rx_own_doc *own_slot(void *ts)   /* own_lock held exclusive; the record of ts, new if needed */
+{
+    struct rx_own_doc *d;
+    ULONG i;
+    if ((d = own_find(ts))) return d;
+    if ((nown + 1) * 2 > maxown) {   /* at most half full */
+        LONG n = maxown ? maxown * 2 : 256, j;
+        struct rx_own_doc *t = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, n * sizeof(*t));
+        if (!t) return NULL;
+        for (j = 0; j < maxown; j++)
+            if (own[j].ts) {
+                for (i = own_hash(own[j].ts) & (n - 1); t[i].ts; i = (i + 1) & (n - 1)) continue;
+                t[i] = own[j];
+            }
+        if (own) HeapFree(GetProcessHeap(), 0, own);
+        own = t; maxown = n;
+    }
+    for (i = own_hash(ts) & (maxown - 1); own[i].ts; i = (i + 1) & (maxown - 1)) continue;
+    nown++;
+    return &own[i];
+}
+
+static void own_remove(struct rx_own_doc *d)   /* own_lock held exclusive */
+{
+    ULONG i = (ULONG)(d - own), j = i, k;
+    if (d->lv) HeapFree(GetProcessHeap(), 0, d->lv);
+    for (;;) {
+        own[i].ts = NULL;
+        do {
+            j = (j + 1) & (maxown - 1);
+            if (!own[j].ts) { memset(&own[i], 0, sizeof(own[i])); nown--; return; }
+            k = own_hash(own[j].ts) & (maxown - 1);
+        } while (i <= j ? (i < k && k <= j) : (i < k || k <= j));   /* own[j] sits where it should after the hole */
+        own[i] = own[j];
+        i = j;
+    }
 }
 
 /* a new document, maybe at the address of one that is gone: its record starts over */
@@ -152,16 +201,11 @@ static void rx_own(void *ts)
 {
     struct rx_own_doc *d;
     AcquireSRWLockExclusive(&own_lock);
-    if (!(d = own_find(ts))) {
-        if (nown == maxown) {
-            LONG n = maxown ? maxown * 2 : 64;
-            void *p = own ? HeapReAlloc(GetProcessHeap(), 0, own, n * sizeof(*own)) : HeapAlloc(GetProcessHeap(), 0, n * sizeof(*own));
-            if (p) { own = p; maxown = n; }
-        }
-        if (nown < maxown) d = &own[nown++];
+    if ((d = own_slot(ts))) {
+        struct rx_level *lv = d->lv;
+        LONG maxlv = d->maxlv;
+        memset(d, 0, sizeof(*d)); d->ts = ts; d->tab = 36.0f; d->lv = lv; d->maxlv = maxlv;
     }
-    if (d) { memset(d, 0, sizeof(*d)); d->ts = ts; d->tab = 36.0f; }
-    rx_levels_drop(ts);
     ReleaseSRWLockExclusive(&own_lock);
 }
 
@@ -170,8 +214,7 @@ static BOOL rx_disown(void *ts)
 {
     struct rx_own_doc *d;
     AcquireSRWLockExclusive(&own_lock);
-    if ((d = own_find(ts))) *d = own[--nown];
-    rx_levels_drop(ts);
+    if ((d = own_find(ts))) own_remove(d);
     ReleaseSRWLockExclusive(&own_lock);
     return d != NULL;
 }
@@ -710,15 +753,131 @@ static void sel_end(struct rx_sel *c)
     if (c->mask != -1) ts_send(c->ts, EM_SETEVENTMASK, 0, c->mask);
 }
 
+/* Wine tells the host about every selection it sets: ITextHost::TxInvalidateRect and TxViewChange (set_selection,
+ * ME_Repaint). Revit answers them with work of its own (about 28 us a selection against 0.2 us on a bare host), and a
+ * schedule reads thousands of paragraphs. Microsoft reads a paragraph's format without a selection and tells the host
+ * nothing; so while para_read selects and gives the selection back, these two calls from this thread do not reach the
+ * document's host. Wine itself runs as before. The two slots are replaced in the table of the host Wine calls (the
+ * first field of Wine's editor), once a table, the old addresses kept by table. A message to the document from
+ * anything but the read itself (an edit from a host callback) is told to the host after the read. */
+#define QUIET_SLOT_INVAL 9
+#define QUIET_SLOT_VIEW 10
+struct qvt { void **vt; void *inval, *view; };
+static struct qvt qvts[8];
+static LONG nqvt, rx_quiet_logged;
+static SRWLOCK qvt_lock = SRWLOCK_INIT;
+typedef void (WINAPI *inval_fn)(void *, const RECT *, BOOL);
+typedef void (WINAPI *view_fn)(void *, BOOL);
+static BYTE *editor_of(void *ts);
+
+static const struct qvt *qvt_of(void *host)   /* entries are filled before they are counted, and never change */
+{
+    void **vt = *(void ***)host;
+    LONG i, n = *(volatile LONG *)&nqvt;
+    for (i = 0; i < n; i++) if (qvts[i].vt == vt) return &qvts[i];
+    return NULL;
+}
+
+static BOOL quieted(void *host)
+{
+    struct quiet *q = rx_quiet == TLS_OUT_OF_INDEXES ? NULL : TlsGetValue(rx_quiet);
+    for (; q; q = q->up) if (q->host == host) return TRUE;
+    return FALSE;
+}
+static void WINAPI hq_inval(void *host, const RECT *r, BOOL erase)
+{
+    const struct qvt *t = qvt_of(host);
+    if (t && !quieted(host)) ((inval_fn)t->inval)(host, r, erase);
+}
+static void WINAPI hq_view(void *host, BOOL now)
+{
+    const struct qvt *t = qvt_of(host);
+    if (t && !quieted(host)) ((view_fn)t->view)(host, now);
+}
+
+static BOOL code_at(void *p)
+{
+    MEMORY_BASIC_INFORMATION m;
+    return p && VirtualQuery(p, &m, sizeof(m)) && m.State == MEM_COMMIT && m.Type == MEM_IMAGE &&
+           (m.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
+}
+
+#define QUIET_NO ((void *)1)
+static void *quiet_find(void *ts)   /* the host Wine calls for ts, its table hooked; NULL: none */
+{
+    BYTE *e = editor_of(ts);
+    void *host, **vt, *a, *b;
+    DWORD old;
+    LONG i;
+    BOOL ok = FALSE;
+    MEMORY_BASIC_INFORMATION m;
+    if (!e || !rd(e, &host) || !rd(host, (void **)&vt) || !rx_readable(vt, (QUIET_SLOT_VIEW + 1) * sizeof(void *)) ||
+        !VirtualQuery(vt, &m, sizeof(m)) || m.Type != MEM_IMAGE)   /* a table in a loaded module, not on a heap */
+        return NULL;
+    if (qvt_of(host)) return host;
+    AcquireSRWLockExclusive(&qvt_lock);
+    for (i = 0; i < nqvt; i++) if (qvts[i].vt == vt) { ok = TRUE; break; }
+    a = vt[QUIET_SLOT_INVAL]; b = vt[QUIET_SLOT_VIEW];
+    if (!ok && nqvt < (LONG)ARRAYSIZE(qvts) && code_at(a) && code_at(b) &&
+        VirtualProtect(&vt[QUIET_SLOT_INVAL], 2 * sizeof(void *), PAGE_READWRITE, &old)) {
+        qvts[nqvt].vt = vt; qvts[nqvt].inval = a; qvts[nqvt].view = b;
+        InterlockedIncrement(&nqvt);   /* counted before the slots point to us: a call finds its entry */
+        vt[QUIET_SLOT_INVAL] = (void *)hq_inval;
+        vt[QUIET_SLOT_VIEW] = (void *)hq_view;
+        VirtualProtect(&vt[QUIET_SLOT_INVAL], 2 * sizeof(void *), old, &old);
+        ok = TRUE;
+    }
+    ReleaseSRWLockExclusive(&qvt_lock);
+    if (!InterlockedExchange(&rx_quiet_logged, 1)) trace("richedit: quiet paragraph reads %s\n", ok ? "on" : "off (host table not hooked)");
+    return ok ? host : NULL;
+}
+
+static void *quiet_host(void *ts)   /* looked for once a document: Wine's editor keeps its host */
+{
+    struct rx_own_doc *o;
+    void *h = NULL;
+    AcquireSRWLockShared(&own_lock);
+    if ((o = own_find(ts))) h = o->qhost;
+    ReleaseSRWLockShared(&own_lock);
+    if (!o) return NULL;
+    if (!h) {
+        h = quiet_find(ts);
+        AcquireSRWLockExclusive(&own_lock);
+        if ((o = own_find(ts))) o->qhost = h ? h : QUIET_NO;
+        ReleaseSRWLockExclusive(&own_lock);
+    }
+    return h == QUIET_NO ? NULL : h;
+}
+
 static BOOL para_read(ITextPara *p, PARAFORMAT2 *pf)
 {
     struct rx_sel c;
-    if (!sel_begin(p, &c)) return FALSE;
-    memset(pf, 0, sizeof(*pf));
-    pf->cbSize = sizeof(*pf);
-    ts_send(c.ts, EM_GETPARAFORMAT, 0, (LPARAM)pf);
-    sel_end(&c);
-    return TRUE;
+    struct quiet q;
+    void *ts = rx_ts_of_para(p);
+    const struct qvt *t;
+    memset(&q, 0, sizeof(q));
+    BOOL ok;
+    if (rx_quiet != TLS_OUT_OF_INDEXES && ts && (q.host = quiet_host(ts))) {
+        q.ts = ts; q.up = TlsGetValue(rx_quiet);
+        IUnknown_AddRef((IUnknown *)ts);   /* a callback that closes the document does not free it under us */
+        TlsSetValue(rx_quiet, &q);
+    }
+    if ((ok = sel_begin(p, &c))) {
+        memset(pf, 0, sizeof(*pf));
+        pf->cbSize = sizeof(*pf);
+        ts_send(c.ts, EM_GETPARAFORMAT, 0, (LPARAM)pf);
+        sel_end(&c);
+    }
+    if (q.ts) {
+        TlsSetValue(rx_quiet, q.up);
+        /* an edit got in: the host hears of it (if an outer read still quiets it, that one tells: it is dirty too) */
+        if (q.dirty && (t = qvt_of(q.host)) && !quieted(q.host)) {
+            ((inval_fn)t->inval)(q.host, NULL, TRUE);
+            ((view_fn)t->view)(q.host, TRUE);
+        }
+        IUnknown_Release((IUnknown *)ts);
+    }
+    return ok;
 }
 
 static BOOL para_same(const PARAFORMAT2 *a, const PARAFORMAT2 *b, DWORD mask)
@@ -872,13 +1031,14 @@ static BOOL para_at_start(ITextPara *p, void **ts, LONG *cp, LONG *len)   /* the
 static HRESULT WINAPI hp_GetListLevelIndex(ITextPara *p, LONG *v)
 {
     HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *, LONG *))G_para.orig[P_GetListLevelIndex])(p, v);
+    struct rx_own_doc *o;
     void *ts;
     LONG cp, len, i;
     if (!G_para.on || hr != E_NOTIMPL || !v || !para_ours(p) || !para_at_start(p, &ts, &cp, &len)) return hr;
     *v = 0;
     AcquireSRWLockShared(&own_lock);
-    for (i = 0; i < nlevels; i++)
-        if (levels[i].ts == ts && levels[i].cp == cp && levels[i].len == len) { *v = levels[i].level; break; }
+    if ((o = own_find(ts)))
+        for (i = 0; i < o->nlv; i++) if (o->lv[i].cp == cp && o->lv[i].len == len) { *v = o->lv[i].level; break; }
     ReleaseSRWLockShared(&own_lock);
     return S_OK;
 }
@@ -886,21 +1046,24 @@ static HRESULT WINAPI hp_GetListLevelIndex(ITextPara *p, LONG *v)
 static HRESULT WINAPI hp_SetListLevelIndex(ITextPara *p, LONG v)
 {
     HRESULT hr = ((HRESULT (WINAPI *)(ITextPara *, LONG))G_para.orig[P_SetListLevelIndex])(p, v);
+    struct rx_own_doc *o;
     void *ts;
     LONG cp, len, i;
     if (!G_para.on || hr != E_NOTIMPL || !para_ours(p) || !para_at_start(p, &ts, &cp, &len)) return hr;
     hr = S_OK;
     AcquireSRWLockExclusive(&own_lock);
-    for (i = 0; i < nlevels; i++) if (levels[i].ts == ts && levels[i].cp == cp) break;
-    if (i == nlevels) {
-        if (nlevels == maxlevels) {
-            LONG n = maxlevels ? maxlevels * 2 : 64;
-            void *q = levels ? HeapReAlloc(GetProcessHeap(), 0, levels, n * sizeof(*levels)) : HeapAlloc(GetProcessHeap(), 0, n * sizeof(*levels));
-            if (q) { levels = q; maxlevels = n; }
+    if ((o = own_find(ts))) {   /* a document closed meanwhile keeps nothing */
+        for (i = 0; i < o->nlv; i++) if (o->lv[i].cp == cp) break;
+        if (i == o->nlv) {
+            if (o->nlv == o->maxlv) {
+                LONG n = o->maxlv ? o->maxlv * 2 : 8;
+                void *q = o->lv ? HeapReAlloc(GetProcessHeap(), 0, o->lv, n * sizeof(*o->lv)) : HeapAlloc(GetProcessHeap(), 0, n * sizeof(*o->lv));
+                if (q) { o->lv = q; o->maxlv = n; }
+            }
+            if (o->nlv < o->maxlv) o->nlv++; else hr = E_OUTOFMEMORY;
         }
-        if (nlevels < maxlevels) nlevels++; else hr = E_OUTOFMEMORY;
+        if (hr == S_OK) { o->lv[i].cp = cp; o->lv[i].len = len; o->lv[i].level = v; }
     }
-    if (hr == S_OK) { levels[i].ts = ts; levels[i].cp = cp; levels[i].len = len; levels[i].level = v; }
     ReleaseSRWLockExclusive(&own_lock);
     return hr;
 }
@@ -1673,9 +1836,9 @@ static BOOL rewrap_all(void *ts)
 
 static BOOL may_break(UINT msg, WPARAM w)   /* a message that can put a paragraph break in */
 {
-    BOOL ctrl = GetKeyState(VK_CONTROL) < 0;
     switch (msg) {
-    case WM_KEYDOWN: return w == VK_RETURN || (ctrl && (w == 'V' || w == 'Y' || w == 'Z')) || (w == VK_INSERT && GetKeyState(VK_SHIFT) < 0);
+    case WM_KEYDOWN: return w == VK_RETURN || ((w == 'V' || w == 'Y' || w == 'Z') && GetKeyState(VK_CONTROL) < 0) ||
+                            (w == VK_INSERT && GetKeyState(VK_SHIFT) < 0);
     case WM_CHAR: case WM_UNICHAR: return w == '\r' || w == '\n' || w == 0x16 || w == 0x19 || w == 0x1a;
     case EM_UNDO: case WM_UNDO: case EM_REDO: case EM_REPLACESEL: case WM_PASTE: case EM_PASTESPECIAL: case EM_SETTEXTEX: return TRUE;
     case EM_STREAMIN: return (w & SFF_SELECTION) != 0;
@@ -1758,7 +1921,26 @@ static BOOL undoes(UINT msg, WPARAM w)
            ((msg == WM_CHAR || msg == WM_UNICHAR) && w == 0x1a);
 }
 
+static HRESULT send_in(void *ts, UINT msg, WPARAM w, LPARAM l, LRESULT *res);
 static HRESULT WINAPI h_send(void *ts, UINT msg, WPARAM w, LPARAM l, LRESULT *res)
+{
+    struct quiet *q = rx_quiet == TLS_OUT_OF_INDEXES ? NULL : TlsGetValue(rx_quiet);
+    HRESULT hr;
+    if (!q) return send_in(ts, msg, w, l, res);
+    for (; q->up && q->ts != ts; q = q->up) continue;
+    if (q->ts != ts || !q->self) {   /* not the read's own: an edit while the host does not hear (hosts may be shared) */
+        struct quiet *u;
+        for (u = TlsGetValue(rx_quiet); u; u = u->up) u->dirty = TRUE;
+    }
+    if (q->ts == ts) q->self = FALSE;
+    if (q->ts != ts) return send_in(ts, msg, w, l, res);
+    q->depth++;
+    hr = send_in(ts, msg, w, l, res);
+    q->depth--;
+    return hr;
+}
+
+static HRESULT send_in(void *ts, UINT msg, WPARAM w, LPARAM l, LRESULT *res)
 {
     struct flight me, *f;
     HRESULT hr;
@@ -2477,6 +2659,7 @@ void richedit_on_load(HMODULE riched20, const WCHAR *full_path)
     rx_hit = TlsAlloc();
     rx_flight = TlsAlloc();
     rx_stdepth = TlsAlloc();
+    rx_quiet = TlsAlloc();
     add_wrap(base);   /* nor does this one */
     add_clip(base);   /* nor this one: it acts only inside a TxDraw of ours (the draw group, after the self-check) */
     add_fonts(base);  /* nor this one: it reads only the font descriptions riched20 passes */
