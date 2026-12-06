@@ -827,6 +827,9 @@ enum { P_GetListType, P_GetListLevelIndex, P_GetAlignment, P_GetHyphenation, P_G
        P_SetPageBreakBefore, P_SetWidowControl, P_SetListTab, P_SetRightIndent, P_SetSpaceBefore, P_SetSpaceAfter,
        P_SetIndents, P_SetLineSpacing, P_ClearAllTabs, P_AddTab, P_DeleteTab, P_COUNT };
 
+/* a list type from 0x20 is a bullet character (Revit sets U+2022): Microsoft draws it and saves \pnlvlblt, Wine draws
+ * and saves numbers, so Wine gets PFN_BULLET. 7 (a sequence) and 8-31 (TOM numbering kinds) stay. */
+static WORD list_kind(WORD n) { return n >= 0x20 ? PFN_BULLET : n; }
 /* TOM list types: the low word is wNumbering, 0x10000/0x20000/0x30000 are PFNS_PARENS/PERIOD/PLAIN */
 PREAD(GetListType, LONG, PFM_NUMBERING | PFM_NUMBERINGSTYLE, pf.wNumbering ? pf.wNumbering | ((pf.wNumberingStyle & 0xf00) << 8) : 0)
 PREAD(GetListStart, LONG, PFM_NUMBERINGSTART, pf.wNumberingStart)
@@ -838,7 +841,7 @@ PREAD(GetRightIndent, float, PFM_RIGHTINDENT, pf.dxRightIndent / 20.0f)
 PREAD(GetSpaceBefore, float, PFM_SPACEBEFORE, pf.dySpaceBefore / 20.0f)
 PREAD(GetSpaceAfter, float, PFM_SPACEAFTER, pf.dySpaceAfter / 20.0f)
 PWRITE(SetListType, LONG, PFM_NUMBERING | PFM_NUMBERINGSTYLE,
-       (pf.wNumbering = (WORD)(v & 0xffff), pf.wNumberingStyle = (WORD)((v >> 8) & 0xf00)))
+       (pf.wNumbering = list_kind((WORD)(v & 0xffff)), pf.wNumberingStyle = (WORD)((v >> 8) & 0xf00)))
 PWRITE(SetListStart, LONG, PFM_NUMBERINGSTART, pf.wNumberingStart = (WORD)v)
 PWRITE(SetListTab, float, PFM_NUMBERINGTAB, pf.wNumberingTab = (WORD)twips(v))
 PWRITE(SetAlignment, LONG, PFM_ALIGNMENT,
@@ -1536,6 +1539,19 @@ static HRESULT get_zoom(void *ts, WPARAM w, LPARAM l, LRESULT *res)
     return hr;
 }
 
+/* a bullet character in wNumbering (list_kind): a copy of the caller's PARAFORMAT or PARAFORMAT2 with PFN_BULLET */
+static HRESULT set_para(void *ts, WPARAM w, LPARAM l, LRESULT *res)
+{
+    const PARAFORMAT *pf = (const PARAFORMAT *)l;
+    PARAFORMAT2 copy;
+    if (!pf || (pf->cbSize != sizeof(PARAFORMAT) && pf->cbSize != sizeof(PARAFORMAT2)) || !(pf->dwMask & PFM_NUMBERING) ||
+        list_kind(pf->wNumbering) == pf->wNumbering)
+        return SORIG(ts, EM_SETPARAFORMAT, w, l, res);
+    memcpy(&copy, pf, pf->cbSize);
+    copy.wNumbering = PFN_BULLET;
+    return SORIG(ts, EM_SETPARAFORMAT, w, (LPARAM)&copy, res);
+}
+
 static DWORD rx_hit = TLS_OUT_OF_INDEXES;   /* set while such a message runs (the wrap group) */
 
 /* a message that asks which character is at a point: the wrap correction must not answer it */
@@ -1555,9 +1571,10 @@ static HRESULT send_on(void *ts, UINT msg, WPARAM w, LPARAM l, LRESULT *res)
         return hr;
     }
     if (!G_send.on || (msg != EM_STREAMOUT && msg != EM_STREAMIN && msg != EM_SETCHARFORMAT && msg != WM_SETTEXT &&
-                       msg != EM_SETZOOM && msg != EM_GETZOOM) || !rx_owned(ts))
+                       msg != EM_SETZOOM && msg != EM_GETZOOM && msg != EM_SETPARAFORMAT) || !rx_owned(ts))
         return SORIG(ts, msg, w, l, res);
     if (msg == EM_SETZOOM) return set_zoom(ts, w, l, res);
+    if (msg == EM_SETPARAFORMAT) return set_para(ts, w, l, res);
     if (msg == EM_GETZOOM) return get_zoom(ts, w, l, res);
     if (msg == EM_STREAMOUT) {
         if (rx_rtf_ok && l && ((w & 0x1f) == SF_RTF || (w & 0x1f) == SF_RTFNOOBJS) && ((EDITSTREAM *)l)->pfnCallback) {
