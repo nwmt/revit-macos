@@ -2367,6 +2367,71 @@ static BOOL export_in_code(BYTE *base, const char *name)   /* the export points 
     return FALSE;
 }
 
+/* ---- fonts: Wine keeps up to 10 fonts in each editor and frees them with the editor. Revit never releases the
+ * documents it makes (Microsoft keeps them alive too), so each one keeps its fonts: about 125 documents a sheet in a PDF
+ * export, and the process runs out of GDI objects around sheet 31. Microsoft shares its fonts across the process; we
+ * give riched20 one font for each description and keep it for the life of the process: a delete from riched20 leaves it,
+ * so no thread deletes a font another thread's drawing still records. Past FONTS_MAX descriptions riched20 gets its own
+ * fonts again, as in Wine. ---- */
+#define FONTS_MAX 4096
+typedef HFONT (WINAPI *createfont_fn)(const LOGFONTW *);
+typedef BOOL (WINAPI *delobj_fn)(HGDIOBJ);
+struct rx_font { LOGFONTW lf; HFONT h; };
+static struct rx_group G_fonts = {"fonts"};
+static SRWLOCK font_lock = SRWLOCK_INIT;
+static struct rx_font *fonts;
+static LONG nfonts, maxfonts;
+
+static BOOL font_same(const LOGFONTW *a, const LOGFONTW *b)   /* as Wine's ME_IsFontEqual */
+{
+    return !memcmp(a, b, FIELD_OFFSET(LOGFONTW, lfFaceName)) && !wcsncmp(a->lfFaceName, b->lfFaceName, LF_FACESIZE);
+}
+
+static HFONT WINAPI h_createfont(const LOGFONTW *lf)
+{
+    HFONT h;
+    LONG i;
+    if (!lf || !G_fonts.on) return ORIG(G_fonts, 1, createfont_fn)(lf);
+    AcquireSRWLockExclusive(&font_lock);
+    for (i = 0; i < nfonts; i++)
+        if (font_same(&fonts[i].lf, lf)) { h = fonts[i].h; ReleaseSRWLockExclusive(&font_lock); return h; }
+    h = ORIG(G_fonts, 1, createfont_fn)(lf);
+    if (h && nfonts == maxfonts && maxfonts < FONTS_MAX) {
+        LONG n = maxfonts ? maxfonts * 2 : 64;
+        void *p = fonts ? HeapReAlloc(GetProcessHeap(), 0, fonts, n * sizeof(*fonts)) : HeapAlloc(GetProcessHeap(), 0, n * sizeof(*fonts));
+        if (p) { fonts = p; maxfonts = n; }
+    }
+    if (h && nfonts < maxfonts) {   /* no room: the font stays riched20's own, deleted as usual */
+        fonts[nfonts].lf = *lf;
+        fonts[nfonts++].h = h;
+    }
+    ReleaseSRWLockExclusive(&font_lock);
+    return h;
+}
+
+static BOOL WINAPI h_delobj(HGDIOBJ o)
+{
+    LONG i;
+    AcquireSRWLockShared(&font_lock);
+    for (i = 0; i < nfonts; i++)
+        if (fonts[i].h == (HFONT)o) { ReleaseSRWLockShared(&font_lock); return TRUE; }   /* shared: kept */
+    ReleaseSRWLockShared(&font_lock);
+    return ORIG(G_fonts, 0, delobj_fn)(o);
+}
+
+static void add_fonts(BYTE *riched20)
+{
+    HMODULE gdi = GetModuleHandleW(L"gdi32.dll");
+    void **c = import_slot(riched20, "gdi32.dll", "CreateFontIndirectW"), **d = import_slot(riched20, "gdi32.dll", "DeleteObject");
+    if (!gdi || !c || !d) { trace("richedit: group fonts: riched20 does not take its fonts from gdi32, not installed\n"); return; }
+    G_fonts.img = (BYTE *)gdi;
+    G_fonts.img_size = ((IMAGE_NT_HEADERS *)((BYTE *)gdi + ((IMAGE_DOS_HEADER *)gdi)->e_lfanew))->OptionalHeader.SizeOfImage;
+    /* the delete first: a shared font is never handed to the real DeleteObject; sharing starts once both are in */
+    rx_add(&G_fonts, d, (void *)h_delobj);
+    rx_add(&G_fonts, c, (void *)h_createfont);
+    rx_group_install(&G_fonts);
+}
+
 void richedit_on_load(HMODULE riched20, const WCHAR *full_path)
 {
     static const WCHAR tail[] = L"\\system32\\riched20.dll";
@@ -2395,4 +2460,5 @@ void richedit_on_load(HMODULE riched20, const WCHAR *full_path)
     rx_stdepth = TlsAlloc();
     add_wrap(base);   /* nor does this one */
     add_clip(base);   /* nor this one: it acts only inside a TxDraw of ours (the draw group, after the self-check) */
+    add_fonts(base);  /* nor this one: it reads only the font descriptions riched20 passes */
 }
