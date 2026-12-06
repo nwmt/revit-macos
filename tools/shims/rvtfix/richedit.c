@@ -37,7 +37,7 @@ static SIZE_T rx_size;
 static cts_fn orig_cts;
 static INIT_ONCE rx_once = INIT_ONCE_STATIC_INIT;
 static LONG rx_called;
-static int rx_test;                   /* RVTFIX_RX_TEST (harness only): 1 test group, 2 also spoil the self-check */
+static int rx_test;                   /* RVTFIX_RX_TEST (harness only): 1 test group, 2 also spoil the self-check, 3 (nortf) also fail the saved-RTF probes */
 static int rx_fail;                   /* RVTFIX_RX_FAIL=n (harness only): the test group's n-th write fails */
 
 /* Wine's layout, from the self-check: method tables, and where an object keeps its way back to the text services */
@@ -655,12 +655,14 @@ static HRESULT WINAPI h_new(ITextDocument *d)   /* an empty story */
     HRESULT hr = ORIG(G_new, 0, docnew_fn)(d);
     ITextRange *r = NULL;
     LONG len = 0;
+    void *ts;
     if (!G_new.on || hr != E_NOTIMPL) return hr;
     if (FAILED(hr = ITextDocument_Range(d, 0, 0, &r)) || !r) return FAILED(hr) ? hr : E_FAIL;
     ITextRange_GetStoryLength(r, &len);
     ITextRange_SetEnd(r, len);
     hr = ITextRange_SetText(r, NULL);
     ITextRange_Release(r);
+    if (SUCCEEDED(hr) && (ts = rx_ts_of_doc(d))) ts_send(ts, EM_EMPTYUNDOBUFFER, 0, 0);   /* as Microsoft's New: nothing to undo */
     return SUCCEEDED(hr) ? S_OK : hr;
 }
 
@@ -1005,7 +1007,7 @@ static HRESULT WINAPI h_settab(ITextDocument *d, float v)
     struct rx_own_doc *o;
     void *ts;
     if (!G_tab.on || hr != E_NOTIMPL || !(ts = rx_ts_of_doc(d))) return hr;
-    if (v < 0) return E_INVALIDARG;
+    if (v <= 0) return E_INVALIDARG;   /* as Microsoft's: 0 too, the step stays */
     AcquireSRWLockExclusive(&own_lock);
     if ((o = own_find(ts))) { o->tab = v; o->tab_set = TRUE; hr = S_OK; }
     ReleaseSRWLockExclusive(&own_lock);
@@ -1415,7 +1417,8 @@ static DWORD CALLBACK rtf_head_read(DWORD_PTR k, BYTE *d, LONG n, LONG *done)
     return r;
 }
 
-static struct rx_group G_send = {"saved RTF"};
+static struct rx_group G_send = {"TxSendMessage"};
+static BOOL rx_rtf_ok;   /* the saved-RTF probes passed: the RTF rewrite below is on (the rest of the hook is not tied to it) */
 static LONG rx_selection_logged;
 /* Wine's TxSendMessage: the saved slot, or the vtable's own while the group is not installed (it never was then) */
 #define SORIG ((txsend_fn)(G_send.orig[0] ? G_send.orig[0] : ((void **)vt_ts)[3]))
@@ -1557,14 +1560,14 @@ static HRESULT send_on(void *ts, UINT msg, WPARAM w, LPARAM l, LRESULT *res)
     if (msg == EM_SETZOOM) return set_zoom(ts, w, l, res);
     if (msg == EM_GETZOOM) return get_zoom(ts, w, l, res);
     if (msg == EM_STREAMOUT) {
-        if (l && ((w & 0x1f) == SF_RTF || (w & 0x1f) == SF_RTFNOOBJS) && ((EDITSTREAM *)l)->pfnCallback) {
+        if (rx_rtf_ok && l && ((w & 0x1f) == SF_RTF || (w & 0x1f) == SF_RTFNOOBJS) && ((EDITSTREAM *)l)->pfnCallback) {
             if (!(w & SFF_SELECTION)) return stream_out_fixed(ts, w, (EDITSTREAM *)l, res);
             if (!InterlockedExchange(&rx_selection_logged, 1)) trace("richedit: saved RTF: a selection is streamed as Wine writes it\n");
         }
     } else if (msg == EM_SETCHARFORMAT) {   /* 189 twips would be saved as \fs18; Microsoft saves \fs19 */
         const CHARFORMATW *cf = (const CHARFORMATW *)l;
         CHARFORMAT2W copy;
-        if (cf && cf->cbSize <= sizeof(copy) && cf->cbSize >= sizeof(CHARFORMATA) && (cf->dwMask & CFM_SIZE) &&
+        if (rx_rtf_ok && cf && cf->cbSize <= sizeof(copy) && cf->cbSize >= sizeof(CHARFORMATA) && (cf->dwMask & CFM_SIZE) &&
             cf->yHeight > 0 && cf->yHeight % 10) {
             memcpy(&copy, cf, cf->cbSize);
             copy.yHeight = (cf->yHeight + 5) / 10 * 10;
@@ -1574,7 +1577,7 @@ static HRESULT send_on(void *ts, UINT msg, WPARAM w, LPARAM l, LRESULT *res)
         AcquireSRWLockExclusive(&own_lock);
         rx_levels_drop(ts);
         ReleaseSRWLockExclusive(&own_lock);
-        if (msg == EM_STREAMIN && l && ((w & 0x1f) == SF_RTF || (w & 0x1f) == SF_RTFNOOBJS) && !(w & SFF_SELECTION) &&
+        if (rx_rtf_ok && msg == EM_STREAMIN && l && ((w & 0x1f) == SF_RTF || (w & 0x1f) == SF_RTFNOOBJS) && !(w & SFF_SELECTION) &&
             ((EDITSTREAM *)l)->pfnCallback)
             return stream_in_tab(ts, w, (EDITSTREAM *)l, res);
     }
@@ -1655,12 +1658,13 @@ static BOOL may_break(UINT msg, WPARAM w)   /* a message that can put a paragrap
     switch (msg) {
     case WM_KEYDOWN: return w == VK_RETURN || (ctrl && (w == 'V' || w == 'Y' || w == 'Z')) || (w == VK_INSERT && GetKeyState(VK_SHIFT) < 0);
     case WM_CHAR: case WM_UNICHAR: return w == '\r' || w == '\n' || w == 0x16 || w == 0x19 || w == 0x1a;
-    case EM_UNDO: case EM_REDO: case EM_REPLACESEL: case WM_PASTE: case EM_PASTESPECIAL: case EM_SETTEXTEX: return TRUE;
+    case EM_UNDO: case WM_UNDO: case EM_REDO: case EM_REPLACESEL: case WM_PASTE: case EM_PASTESPECIAL: case EM_SETTEXTEX: return TRUE;
     case EM_STREAMIN: return (w & SFF_SELECTION) != 0;
     }
     return FALSE;
 }
 
+static LONG rx_focus_seq;   /* focus messages through TxSendMessage: one sent from inside another hides the result */
 static void focus_seen(void *ts, UINT msg)   /* WM_SETFOCUS and WM_KILLFOCUS must set the flag as Wine 11.0 does */
 {
     BYTE *e = editor_of(ts);
@@ -1670,10 +1674,16 @@ static void focus_seen(void *ts, UINT msg)   /* WM_SETFOCUS and WM_KILLFOCUS mus
     else if (msg == WM_SETFOCUS) InterlockedCompareExchange(&foc_state, 1, 0);
 }
 
-/* a message that may break a paragraph, running on this thread: the document, and the focus Wine is to have after it
- * (-1: the flag was not touched) */
-struct flight { void *ts; int want; struct flight *up; };
-static DWORD rx_flight = TLS_OUT_OF_INDEXES;
+/* a flight: an edit of one of our documents that may break a paragraph, running on this thread. One per document, owned
+ * by the outermost edit (a message, SetText, Undo): what runs inside it, a callback's message too, joins it. Wine's
+ * focus flag stays down all along (no caret before the rows are there), the focus the document is to have after it is
+ * kept (want: 1 or 0; -1 the flag is not known, focus messages pass as they are), and the document is laid out again
+ * once, at the end. laying: that layout runs (a position asked meanwhile gets Wine's answer, no layout again);
+ * setfocus: a WM_SETFOCUS waits for the end (Wine would make the caret at once, and the rows may not be there yet);
+ * dirty: an edit joined it (from a callback of the layout too): one more layout. The flag is used once it was found
+ * (find_focus), before a focus message was seen to follow it, and not after one was seen not to */
+struct flight { void *ts; int want; BOOL laying, setfocus, dirty; struct flight *up; };
+static DWORD rx_flight = TLS_OUT_OF_INDEXES, rx_stdepth = TLS_OUT_OF_INDEXES;   /* SetText calls running on this thread */
 static struct flight *flight_of(void *ts)
 {
     struct flight *f = rx_flight == TLS_OUT_OF_INDEXES ? NULL : TlsGetValue(rx_flight);
@@ -1681,47 +1691,208 @@ static struct flight *flight_of(void *ts)
     return NULL;
 }
 
+static BOOL flight_enter(void *ts, struct flight *me)   /* FALSE: the document has one already (or no TLS), join it */
+{
+    BYTE *e;
+    if (rx_flight == TLS_OUT_OF_INDEXES || flight_of(ts)) return FALSE;
+    me->ts = ts; me->want = -1; me->laying = me->setfocus = me->dirty = FALSE; me->up = TlsGetValue(rx_flight);
+    if (foc_state >= 0 && (e = editor_of(ts))) { me->want = *(DWORD *)(e + foc_off) != 0; *(DWORD *)(e + foc_off) = 0; }
+    IUnknown_AddRef((IUnknown *)ts);   /* a callback that closes the document does not free it under us */
+    TlsSetValue(rx_flight, me);
+    return TRUE;
+}
+
+static void flight_exit(struct flight *me)
+{
+    void *ts = me->ts;
+    BYTE *e;
+    BOOL up, ok;
+    LRESULT r;
+    LONG seq;
+    CHARRANGE c;
+    int n = 0;
+    do {   /* an edit from a callback of the layout itself joins the flight (flag still down): lay out again, 4 times at most */
+        me->dirty = FALSE;
+        me->laying = TRUE;
+        ok = rewrap_all(ts);
+        me->laying = FALSE;
+    } while (ok && me->dirty && ++n < 4);
+    if (me->dirty) ok = FALSE;
+    TlsSetValue(rx_flight, me->up);   /* from here an edit has its own flight */
+    up = me->want == 1 && !me->setfocus;   /* after the layout: a focus lost in its callbacks stays lost */
+    if (up && !ok) trace("richedit: rewrap: the document could not be laid out again, left without focus\n");
+    else if (up && (e = editor_of(ts))) {   /* the rows are there: the flag up, the caret placed (a selection keeps its direction) */
+        *(DWORD *)(e + foc_off) = 1;
+        if (SUCCEEDED(SORIG(ts, EM_EXGETSEL, 0, (LPARAM)&c, NULL)) && c.cpMin == c.cpMax) SORIG(ts, EM_EXSETSEL, 0, (LPARAM)&c, NULL);
+    }
+    if (me->setfocus && ok) {
+        seq = InterlockedIncrement(&rx_focus_seq);
+        send_on(ts, WM_SETFOCUS, 0, 0, &r);
+        if (rx_focus_seq == seq) focus_seen(ts, WM_SETFOCUS);
+    } else if (me->setfocus) trace("richedit: rewrap: the document could not be laid out again, its focus not given\n");
+    IUnknown_Release((IUnknown *)ts);
+}
+
+static BOOL undoes(UINT msg, WPARAM w)
+{
+    return msg == EM_UNDO || msg == WM_UNDO || (msg == WM_KEYDOWN && w == 'Z' && GetKeyState(VK_CONTROL) < 0) ||
+           ((msg == WM_CHAR || msg == WM_UNICHAR) && w == 0x1a);
+}
+
 static HRESULT WINAPI h_send(void *ts, UINT msg, WPARAM w, LPARAM l, LRESULT *res)
 {
     struct flight me, *f;
-    BYTE *e;
     HRESULT hr;
-    DWORD *focus = NULL;
-    CHARRANGE c;
+    BYTE *e;
     if (!G_send.on || rx_flight == TLS_OUT_OF_INDEXES ||
         (msg != WM_SETFOCUS && msg != WM_KILLFOCUS && msg != EM_POSFROMCHAR && !may_break(msg, w)) || !rx_owned(ts))
         return send_on(ts, msg, w, l, res);
     f = flight_of(ts);
     if (msg == EM_POSFROMCHAR) {   /* asked from a notification inside a break: the new paragraph needs its lines */
-        if (f) rewrap_all(ts);
+        if (f && !f->laying) { f->laying = TRUE; rewrap_all(ts); f->laying = FALSE; }
         return send_on(ts, msg, w, l, res);
     }
     if (msg == WM_SETFOCUS || msg == WM_KILLFOCUS) {
-        if (!f || f->want < 0) { hr = send_on(ts, msg, w, l, res); focus_seen(ts, msg); return hr; }
-        /* the focus moves inside a break: Wine's handler places the caret, so the lines first; the flag stays down */
-        if (msg == WM_SETFOCUS) rewrap_all(ts);
-        hr = send_on(ts, msg, w, l, res);
-        f->want = msg == WM_SETFOCUS;
+        LONG seq = InterlockedIncrement(&rx_focus_seq);
+        if (!f || f->want < 0) { hr = send_on(ts, msg, w, l, res); if (rx_focus_seq == seq) focus_seen(ts, msg); return hr; }
+        if (msg == WM_SETFOCUS) { f->want = 1; f->setfocus = TRUE; if (res) *res = 0; return S_OK; }   /* at the end */
+        f->want = 0; f->setfocus = FALSE;
+        hr = send_on(ts, msg, w, l, res);   /* Wine hides its caret, makes none */
         if ((e = editor_of(ts))) *(DWORD *)(e + foc_off) = 0;
         return hr;
     }
-    me.ts = ts; me.want = -1; me.up = TlsGetValue(rx_flight);
-    if (f && f->want >= 0) me.want = -2;   /* a break inside a break: the outer one restores the flag */
-    else if (foc_state == 1 && (e = editor_of(ts)) && *(focus = (DWORD *)(e + foc_off)) == 1) { me.want = 1; *focus = 0; }
-    IUnknown_AddRef((IUnknown *)ts);   /* a callback that closes the document does not free it under us */
-    TlsSetValue(rx_flight, &me);
+    if (undoes(msg, w)) SORIG(ts, EM_STOPGROUPTYPING, 0, 0, NULL);   /* an edit left open (Wine's TOM): Wine would assert */
+    if (!flight_enter(ts, &me)) { if (f) f->dirty = TRUE; return send_on(ts, msg, w, l, res); }   /* its owner lays out */
     hr = send_on(ts, msg, w, l, res);
-    TlsSetValue(rx_flight, me.up);
-    if (me.want == -2) { IUnknown_Release((IUnknown *)ts); return hr; }
-    if (me.want == 1 && (e = editor_of(ts))) *(DWORD *)(e + foc_off) = 1;   /* up before the layout: it paints */
-    if (!rewrap_all(ts) && me.want == 1) {
-        if ((e = editor_of(ts))) *(DWORD *)(e + foc_off) = 0;
-        trace("richedit: rewrap: the document could not be laid out again, left without focus\n");
-    } else if (me.want == 1 && SUCCEEDED(SORIG(ts, EM_EXGETSEL, 0, (LPARAM)&c, NULL)) && c.cpMin == c.cpMax)
-        SORIG(ts, EM_EXSETSEL, 0, (LPARAM)&c, NULL);
-    IUnknown_Release((IUnknown *)ts);
+    flight_exit(&me);
     return hr;
 }
+
+/* ---- ITextRange::SetText: Wine 11.0 leaves the undo step open (the next Undo asserts in undo.c), inserts with only
+ * the caret moved (Wine's insert first deletes from the selection's anchor: the text before the range is lost) and ends
+ * the range at len - start. Microsoft replaces [start,end), ends the range at start + len, makes it a step of its own
+ * and only shifts the selection. For our documents the text goes in as a replacement of a selection (EM_REPLACESEL:
+ * Wine closes the step and lays the text out), all inside a flight: Wine's focus flag down, no caret before the rows.
+ * The selection the host had comes back moved as Microsoft moves it (moved, below). Its active end is not kept (see
+ * sel_end). Text whose line breaks Wine folds (\r\n is one position) answers S_FALSE, as Microsoft's. Other live
+ * ranges are not moved (Wine's own update after a deletion would move a range after it to its start). ---- */
+typedef HRESULT (WINAPI *settext_fn)(ITextRange *, BSTR);
+typedef HRESULT (WINAPI *undo_fn)(ITextDocument *, LONG, LONG *);
+static struct rx_group G_settext = {"SetText"}, G_undo = {"Undo"};
+static LONG rx_settext_logged;
+
+static LONG story_of(ITextRange *r) { LONG n = 0; return SUCCEEDED(ITextRange_GetStoryLength(r, &n)) ? n : -1; }
+
+/* an end p of the selection after [s, s+del) became ins positions (measured on Microsoft's riched20, cases A-O):
+ * before or at s it stays; inside, it goes to s, the start of a selection still not empty after the deletion to the
+ * end of the new text; at the end or after, it follows the text, but a caret at the end goes to s */
+static LONG moved(LONG p, LONG s, LONG del, LONG ins, BOOL caret, BOOL lower, BOOL still)
+{
+    if (p <= s) return p;
+    if (p < s + del) return s + (lower && still ? ins : 0);
+    return caret && p == s + del ? s : p - del + ins;
+}
+
+static HRESULT WINAPI h_settext(ITextRange *r, BSTR str)
+{
+    void *ts;
+    struct flight me, *f;
+    ITextDocument *d = NULL;
+    BOOL frame, empty, frozen = FALSE;
+    LONG s, e, l0, l1, del, ins, qa, qb, n;
+    LRESULT mask;
+    CHARRANGE old, at, got, now;
+    CHARFORMAT2W typing;
+    HRESULT hr = S_OK;
+    INT_PTR depth;
+    int i;
+    if (!G_settext.on || !(ts = rx_ts_of(r)) || !rx_owned(ts) || !range_se(r, &s, &e) || (l0 = story_of(r)) < 1)
+        return ORIG(G_settext, 0, settext_fn)(r, str);
+    if (s == e && (!str || !*str)) return S_OK;
+    frame = flight_enter(ts, &me);
+    f = frame ? &me : flight_of(ts);   /* NULL: no TLS, no flight */
+    depth = rx_stdepth == TLS_OUT_OF_INDEXES ? 0 : (INT_PTR)TlsGetValue(rx_stdepth);
+    if (depth >= 4) {   /* a host that puts text in from the callbacks of SetText (view change, caret): refused */
+        if (frame) flight_exit(&me);
+        trace("richedit: SetText: called again from inside itself, refused\n");
+        return E_FAIL;
+    }
+    if (rx_stdepth != TLS_OUT_OF_INDEXES) TlsSetValue(rx_stdepth, (void *)(depth + 1));
+    if (f && !frame) f->dirty = TRUE;
+    /* frozen: no TxViewChange, so no host's edit or selection inside the counts below (Unfreeze lays out) */
+    if (SUCCEEDED(IUnknown_QueryInterface((IUnknown *)ts, &rx_IID_ITextDocument, (void **)&d)) && d)
+        frozen = SUCCEEDED(ITextDocument_Freeze(d, &n));
+    SORIG(ts, EM_STOPGROUPTYPING, 0, 0, NULL);
+    mask = ts_send(ts, EM_SETEVENTMASK, 0, 0);
+    ts_send(ts, EM_EXGETSEL, 0, (LPARAM)&old);
+    if ((empty = old.cpMin == old.cpMax)) {
+        memset(&typing, 0, sizeof(typing));
+        typing.cbSize = sizeof(typing);
+        ts_send(ts, EM_GETCHARFORMAT, SCF_SELECTION, (LPARAM)&typing);
+    }
+    if (s > l0 - 1) s = l0 - 1;   /* past the story's end mark (a range collapsed at its end): before it, as Wine's caret */
+    if (e > l0 - 1) e = l0 - 1;   /* the end mark is not deleted */
+    if (e < s) e = s;
+    now = old;
+    for (i = 0; i < 2; i++) {   /* the host moved the selection meanwhile (from a callback Freeze does not stop): once more */
+        at.cpMin = s; at.cpMax = e; got.cpMin = got.cpMax = -1;
+        ts_send(ts, EM_EXSETSEL, 0, (LPARAM)&at);
+        ts_send(ts, EM_EXGETSEL, 0, (LPARAM)&got);
+        if (got.cpMin == s && got.cpMax == e) break;
+    }
+    if (i == 2) { hr = E_FAIL; trace("richedit: SetText: the range could not be selected, nothing changed\n"); }
+    else {   /* one replacement, one step: Wine deletes the selection, inserts, closes the step and lays out */
+        ts_send(ts, EM_REPLACESEL, TRUE, (LPARAM)(str ? str : L""));
+        l1 = story_of(r);
+        /* Wine leaves the caret after the new text (no callback moves it: frozen, focus flag down); what was deleted
+         * follows from the story's length (a break Wine keeps, before a table, is not deleted) */
+        got.cpMin = got.cpMax = -1;
+        ts_send(ts, EM_EXGETSEL, 0, (LPARAM)&got);
+        ins = got.cpMin == got.cpMax && got.cpMin >= s ? got.cpMin - s : l1 - l0 + (e - s);
+        if (ins < 0) ins = 0;
+        del = l0 - l1 + ins;
+        if (del < 0) del = 0;
+        if (del != e - s) hr = S_FALSE;
+        ITextRange_SetRange(r, s, s + ins);
+        qa = old.cpMin <= s ? old.cpMin : old.cpMin >= s + del ? old.cpMin - del : s;
+        qb = old.cpMax <= s ? old.cpMax : old.cpMax >= s + del ? old.cpMax - del : s;
+        now.cpMin = moved(old.cpMin, s, del, ins, empty, TRUE, qa < qb);
+        now.cpMax = moved(old.cpMax, s, del, ins, empty, FALSE, qa < qb);
+        if (str && ins != lstrlenW(str)) hr = S_FALSE;
+        if (!InterlockedExchange(&rx_settext_logged, 1)) trace("richedit: SetText: put in as a replacement, one undo step\n");
+    }
+    ts_send(ts, EM_EXSETSEL, 0, (LPARAM)&now);
+    if (empty && SUCCEEDED(SORIG(ts, EM_EXGETSEL, 0, (LPARAM)&got, NULL)) && got.cpMin == now.cpMin && got.cpMax == now.cpMax &&
+        now.cpMin == now.cpMax)
+        ts_send(ts, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&typing);   /* the caret it had, not one a host made since */
+    if (mask != -1) ts_send(ts, EM_SETEVENTMASK, 0, mask);
+    if (frozen) ITextDocument_Unfreeze(d, &n);
+    if (d) ITextDocument_Release(d);
+    if (frame) flight_exit(&me);
+    if (rx_stdepth != TLS_OUT_OF_INDEXES) TlsSetValue(rx_stdepth, (void *)depth);
+    return hr;
+}
+
+/* ITextDocument::Undo and Redo bypass TxSendMessage, so the flight of the lists above: for our documents, n times
+ * EM_UNDO or EM_REDO, as Wine's own loop (the first that fails ends it) */
+static HRESULT undo_redo(ITextDocument *d, LONG n, LONG *count, BOOL redo)
+{
+    void *ts;
+    struct flight me;
+    BOOL frame;
+    LONG done = 0;
+    if (!G_undo.on || n <= 0 || !(ts = rx_ts_of_doc(d)) || !rx_owned(ts))
+        return ORIG(G_undo, redo, undo_fn)(d, n, count);
+    if (count) *count = 0;
+    if (!(frame = flight_enter(ts, &me)) && flight_of(ts)) flight_of(ts)->dirty = TRUE;
+    if (!redo) SORIG(ts, EM_STOPGROUPTYPING, 0, 0, NULL);
+    while (done < n && ts_send(ts, redo ? EM_REDO : EM_UNDO, 0, 0) > 0) done++;
+    if (frame) flight_exit(&me);
+    if (count) *count = done;
+    return done == n ? S_OK : S_FALSE;
+}
+static HRESULT WINAPI h_undo(ITextDocument *d, LONG n, LONG *count) { return undo_redo(d, n, count, FALSE); }
+static HRESULT WINAPI h_redo(ITextDocument *d, LONG n, LONG *count) { return undo_redo(d, n, count, TRUE); }
 
 /* the rewrite fits what Wine's writer does now: checked on a hidden RichEdit window (the same editor, not one of our
  * documents). A Wine that writes right would have its output broken by us. */
@@ -1763,13 +1934,15 @@ static void add_send(void)
 {
     HWND h = CreateWindowExW(0, L"RichEdit20W", L"", ES_MULTILINE, 0, 0, 100, 100, HWND_MESSAGE, NULL, NULL, NULL);
     BOOL ok;
-    if (!h) { trace("richedit: group saved RTF: no probe window, not installed\n"); return; }
-    ok = rtf_probe(h, "", "\\li720\\fi-360", 0, "\\li360\\fi360", NULL) && rtf_probe(h, "", "\\li720", 0, "\\fi720", "\\li") &&
+    rx_one(&G_send, &((void **)vt_ts)[3], (void *)h_send);   /* the flight, the hit test and the zoom need no probe */
+    if (!h) { trace("richedit: saved RTF: no probe window, not installed\n"); return; }
+    ok = rx_test != 3 && rtf_probe(h, "", "\\li720\\fi-360", 0, "\\li360\\fi360", NULL) && rtf_probe(h, "", "\\li720", 0, "\\fi720", "\\li") &&
          rtf_probe(h, "", "\\fi360", 0, "\\li-360\\fi360", NULL) && rtf_probe(h, "", "", 0, "\\sl-240\\slmult1", NULL) &&
          rtf_probe(h, "", "", 189, "\\fs18", NULL) && rtf_probe(h, "\\deftab360", "", 0, "\\pard", "\\deftab");
     DestroyWindow(h);
-    if (!ok) { trace("richedit: group saved RTF: Wine writes RTF differently here, not installed\n"); return; }
-    rx_one(&G_send, &((void **)vt_ts)[3], (void *)h_send);
+    if (!ok) { trace("richedit: saved RTF: Wine writes RTF differently here, not installed\n"); return; }
+    rx_rtf_ok = TRUE;
+    trace("richedit: saved RTF on\n");
 }
 
 static struct rx_group G_draw = {"draw"}, G_clip = {"text clip"};   /* text clip, below */
@@ -1841,11 +2014,17 @@ static void rx_install_groups(void *first_unk, void *first_ts)
     add_font();
     add_send();
     if (G_send.on) find_focus(first_ts);
+    if (G_send.on && foc_off >= 0) {   /* their edits rely on the flight: Wine's focus flag kept down until the rows are there */
+        rx_one(&G_settext, &rv->SetText, (void *)h_settext);
+        rx_add(&G_undo, &dv->Undo, (void *)h_undo);
+        rx_add(&G_undo, &dv->Redo, (void *)h_redo);
+        rx_group_install(&G_undo);
+    } else trace("richedit: groups SetText and Undo: no flight here (TxSendMessage or Wine's focus flag), not installed\n");
     rx_one(&G_nat, &((void **)vt_ts)[17], (void *)h_natsize);
     if ((BYTE *)first_ts == (BYTE *)first_unk + sizeof(void *)) rx_one(&G_release, &((void **)*(void **)first_unk)[2], (void *)h_release);
     else trace("richedit: group Release: the text services do not follow the inner IUnknown, not installed\n");
     if (G_clip.on) rx_one(&G_draw, &((void **)vt_ts)[4], (void *)h_txdraw);   /* after the text clip group, from on_load */
-    if (rx_test) {
+    if (rx_test == 1 || rx_test == 2) {
         G_test.name = "test";
         rx_add(&G_test, &rv->GetStoryLength, (void *)t_story_length);
         rx_add(&G_test, &rv->GetStoryType, (void *)t_story_type);
@@ -2154,7 +2333,7 @@ void richedit_at_start(void)
     if (!GetModuleFileNameW(NULL, path, MAX_PATH) || !(slash = wcsrchr(path, L'\\')) || lstrcmpiW(slash + 1, L"Revit.exe"))
         return;
     if (env_off(L"RVTFIX_RICHEDIT")) { trace("richedit: disabled (RVTFIX_RICHEDIT is empty)\n"); return; }
-    if (GetEnvironmentVariableW(L"RVTFIX_RX_TEST", v, 16)) rx_test = lstrcmpW(v, L"badself") ? 1 : 2;
+    if (GetEnvironmentVariableW(L"RVTFIX_RX_TEST", v, 16)) rx_test = !lstrcmpW(v, L"badself") ? 2 : !lstrcmpW(v, L"nortf") ? 3 : 1;
     if (GetEnvironmentVariableW(L"RVTFIX_RX_FAIL", v, 16)) rx_fail = v[0] - L'0';
     if (GetModuleHandleW(L"riched20.dll")) { trace("richedit: riched20 loaded before rvtfix: fix 18 off\n"); return; }
     if ((rx_tls = TlsAlloc()) == TLS_OUT_OF_INDEXES) { trace("richedit: no TLS slot: fix 18 off\n"); return; }
@@ -2213,6 +2392,7 @@ void richedit_on_load(HMODULE riched20, const WCHAR *full_path)
     add_zoom(base);   /* needs no self-check: it reads no Wine object */
     rx_hit = TlsAlloc();
     rx_flight = TlsAlloc();
+    rx_stdepth = TlsAlloc();
     add_wrap(base);   /* nor does this one */
     add_clip(base);   /* nor this one: it acts only inside a TxDraw of ours (the draw group, after the self-check) */
 }
