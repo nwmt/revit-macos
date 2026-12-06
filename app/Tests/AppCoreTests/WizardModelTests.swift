@@ -58,7 +58,7 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         #expect(w.wizard.firstOpen == .installer); #expect(w.wizard.state(.check) == .waiting); #expect(w.wizard.state(.install) == .waiting)
     }
 
-    static let needed = #"{"2020":false,"2024":true,"2027":false}"#
+    static let needed = #"{"2020":false,"2024":true,"2026":false,"2027":false}"#
 
     func pick(_ w: WizardHarness, _ year: Int) async {
         let p = "/tmp/Revit \(year)"
@@ -68,7 +68,7 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         await w.wizard.chooseInstaller(URL(fileURLWithPath: p))
     }
 
-    @Test(arguments: [2020, 2027]) func aWineTextYearNeedsNoMsls31(_ year: Int) async {
+    @Test(arguments: [2020, 2026, 2027]) func aWineTextYearNeedsNoMsls31(_ year: Int) async {
         let w = WizardHarness()
         await w.status(wizardStatus(msls31: false, needed: Self.needed))
         await pick(w, year)

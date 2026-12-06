@@ -912,7 +912,7 @@ fake_wine; run_data "$T/data" doctor 2027; check "doctor with an MCP install, da
 reset; run "" status --json; check "status --json: msls31 false, then true once the file is there (1)" grep -qE '"rosetta":(true|false),"msls31":false,' <<<"$OUT"
 mkdir -p "$R/installers/redist/win7sp1/x64"; touch "$R/installers/redist/win7sp1/x64/msls31.dll"; run "" status --json
 check "status --json: msls31 false, then true once the file is there (2)" grep -qF '"msls31":true,' <<<"$OUT"
-check "status --json: which years need msls31.dll" grep -qF '"msls31_needed":{"2020":false,"2021":true,"2023":true,"2024":true,"2025":true,"2026":true,"2027":false},' <<<"$OUT"
+check "status --json: which years need msls31.dll" grep -qF '"msls31_needed":{"2020":false,"2021":true,"2023":true,"2024":true,"2025":true,"2026":false,"2027":false},' <<<"$OUT"
 reset; bottle rvt2024-a 2024 2024; bottle rvt2024-b 2024 2024; mkdir -p "$BOTTLES/rvt2024-b/revit-macos"; : > "$BOTTLES/rvt2024-b/revit-macos/not-ready"
 run "" status --json
 check "status --json: ready, false for an install that did not finish" eval 'grep -qE "\"name\":\"rvt2024-a\",[^{]*(\{[^}]*\}[^{}]*)*\"ready\":true" <<<"$OUT" && grep -qE "\"name\":\"rvt2024-b\",[^{]*(\{[^}]*\}[^{}]*)*\"ready\":false" <<<"$OUT"'

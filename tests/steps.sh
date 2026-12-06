@@ -110,12 +110,14 @@ in_repo 'for p in "$HOME/not/there/yet" "'"$T"'/link/sub" "'"$T"'/dangling"; do 
 check "free_gb and volume_id: a number for a path that is not there, a link, a link to nothing" \
   eval '[ "$(grep -cE "^[0-9]+$" <<<"$OUT")" = 6 ] && [ "$(sed -n 2p <<<"$OUT")" = "$(stat -f %d "$T")" ]'
 reset; in_repo 'load_profile 2020 && echo "${#STEPS[@]} ${STEPS[0]} ${STEPS[23]}"'; expect "the 2020 profile has its 24 steps" 0 "24 netfx gdrive"
-reset; in_repo 'for y in 2020 2027; do load_profile $y; in_list richedit "${STEPS[@]}" || in_list tlbpin "${STEPS[@]}" || echo "$y ${#RICHEDIT[@]} $CRITICAL_EXTRA"; done'
-expect "2020 and 2027: no richedit or tlbpin, ncryptshim rvtfix wineriched critical" 0 "2020 0 ncryptshim rvtfix wineriched
+reset; in_repo 'for y in 2020 2026 2027; do load_profile $y; in_list richedit "${STEPS[@]}" || in_list tlbpin "${STEPS[@]}" || echo "$y ${#RICHEDIT[@]} $CRITICAL_EXTRA"; done'
+expect "2020, 2026 and 2027: no richedit or tlbpin, ncryptshim rvtfix wineriched critical" 0 "2020 0 ncryptshim rvtfix wineriched
+2026 0 ncryptshim rvtfix wineriched
 2027 0 ncryptshim rvtfix wineriched"
 reset; in_repo 'for y in "${REVIT_SUPPORTED[@]}"; do load_profile $y; s=" ${STEPS[*]} "; r="${s%% rvtfix *}"; w="${s%% wineriched *}"
   in_list wineriched "${STEPS[@]}" && [ $((${#r} < ${#w})) = 1 ] && echo "$y"; done; echo end'
-expect "wineriched comes after rvtfix, only in 2020 and 2027" 0 "2020
+expect "wineriched comes after rvtfix, only in 2020, 2026 and 2027" 0 "2020
+2026
 2027
 end"
 reset; in_repo 'for y in "${REVIT_SUPPORTED[@]}"; do load_profile "$y"; in_list pdfprinter "${STEPS[@]}" && echo "$y"; done; echo checked'
@@ -562,7 +564,7 @@ builtin_dll "$S20/usp10.dll"; printf 'WINE REGISTRY Version 2\n[Software\\\\Wine
 run_steps 2020 rvt2020-t wineriched; expect "wineriched: an override *riched20 fails" 1 "wineriched"
 rm "$BOTTLES/rvt2020-t/user.reg"; ln -s nowhere "$RV20/x"; run_steps 2020 rvt2020-t wineriched; expect "wineriched: clean again" 0 ""
 check "wineriched: nothing changed in the bottle" eval '! grep -q "reg add\|\[reg\]" "$CALLS"'
-for y in 2020 2027; do for s in richedit tlbpin; do
+for y in 2020 2026 2027; do for s in richedit tlbpin; do
   reset; mkbottle rvt$y-t $y $y; run_steps $y rvt$y-t rvtfix $s
   expect "run-steps $y $s: refused before any step" 2 "uses Wine's own RichEdit: step $s is not for it"
   check "run-steps $y $s: no step ran" eval '[ -z "$RUN" ] || [ ! -e "$RUN/summary.txt" ]'
@@ -575,6 +577,11 @@ no_shim() { # $1 = shim that scripts/build-shims.sh (the sandbox copy) cannot gi
 }
 reset; mkbottle rvt2027-t 2027 2027; no_shim rvtfix; run_steps 2027 rvt2027-t rvtfix wineriched
 expect "2027: a failed rvtfix stops the run" 1 "stopped"; check "2027: stopped, wineriched did not run" eval '[ -f "$RUN/stopped" ] && ! grep -q wineriched "$RUN/summary.txt"'
+reset; mkbottle rvt2026-t 2026 2026; no_shim rvtfix; run_steps 2026 rvt2026-t rvtfix wineriched
+expect "2026: a failed rvtfix stops the run" 1 "stopped"; check "2026: stopped, wineriched did not run" eval '[ -f "$RUN/stopped" ] && ! grep -q wineriched "$RUN/summary.txt"'
+reset; mkbottle rvt2026-t 2026 2026; mkdir -p "$BOTTLES/rvt2026-t/drive_c/windows/system32"; echo "ms riched20" > "$BOTTLES/rvt2026-t/drive_c/windows/system32/riched20.dll"
+run_steps 2026 rvt2026-t wineriched gdoff
+expect "2026: a Microsoft riched20 fails wineriched and stops the run" 1 "stopped"; check "2026: gdoff did not run after it" eval '[ -f "$RUN/stopped" ] && ! grep -q gdoff "$RUN/summary.txt"'
 reset; mkbottle rvt2024-t 2024 2024; run_steps 2024 rvt2024-t tlbpin d3d9dxvk
 expect "2024: a failed tlbpin (no msls31) is not critical" 1 "d3d9dxvk"; check "2024: no stopped" test ! -e "$RUN/stopped"
 # rvtfix and tlbpin from one release: either step brings the other one of the bottle up to date (by its files)
@@ -960,7 +967,7 @@ rule "webview2.exe" 0 "mkdir -p '$WV26'; touch '$WV26/msedgewebview2.exe'"
 STEP_ENV=(PATH="$T/bin:$PATH" ODIS_PKGS=ONE); run_steps 2026 rvt2026-t
 expect "the whole 2026 profile runs" 0 "wv2fix"; check "2026: no failed.txt" test ! -e "$RUN/failed.txt"
 OUT="$(doctor_fixes 2026 rvt2026-t)"
-check "doctor 2026: every fix it checks is in place" grep -qxE "fixes=(1[5-9]|[2-9][0-9])" <<<"$OUT"
+check "doctor 2026: every fix it checks is in place" grep -qxE "fixes=(1[4-9]|[2-9][0-9])" <<<"$OUT"
 check "doctor 2026: nothing else" test "$(wc -l <<<"$OUT" | tr -d ' ')" = 1
 rm "$RV26/d3dwp.dll"; OUT="$(doctor_fixes 2026 rvt2026-t)"
 check "doctor: a removed fix file fails its own check only" test "$(sed '$d' <<<"$OUT")" = "fixes.warpshim.revit.d3dwp.dll fail"

@@ -1742,14 +1742,14 @@ WT_DLLS = ["riched20", "riched32", "msftedit", "usp10", "msls31", "msls31_ms"]
 
 
 class WineText(Sandbox):
-    """2020 and 2027 run text on Wine's own RichEdit; bottles installed before that still have Microsoft's."""
+    """2020, 2026 and 2027 run text on Wine's own RichEdit; bottles installed before that still have Microsoft's."""
     year, name = 2020, "rvt2020-a"
     profile = dict(PROFILE, YEAR=2020, STEPS=["ncryptshim", "rvtfix", "wineriched", "warpshim"], RICHEDIT=[],
                    WINE_TEXT_DLLS=WT_DLLS)
     MS = ["ncryptshim", "richedit", "tlbpin", "rvtfix", "warpshim"]
 
-    def ms_files(self, legacy=("riched20", "usp10", "msls31")):
-        for d in legacy:
+    def ms_files(self, legacy=None):
+        for d in legacy or dr.LEGACY_RICHEDIT[self.year]:
             self.write(os.path.join(self.b, dr.S32, d + ".dll"), "ms " + d)
             if d != "msftedit":
                 self.write(os.path.join(self.b, dr.rd(self.year), d + ".dll"), "ms " + d)
@@ -1845,6 +1845,22 @@ class WineText(Sandbox):
         ids = self.ids()
         self.assertNotIn("richedit", ids["install.steps"].detail or "")
         self.assertNotIn("tlbpin", ids["install.steps"].detail or "")
+
+
+class WineText2026(WineText):
+    """The same for 2026: its old bottles have msftedit too, as 2027's."""
+    year, name = 2026, "rvt2026-a"
+    profile = dict(WineText.profile, YEAR=2026)
+
+    def test_microsoft_2026_msftedit_checked(self):
+        self.records_clear()
+        self.ms_files()
+        self.record(requested=self.MS)
+        ids = self.ids()
+        self.assertEqual(dr.text_mode(self.facts, self.facts["b"]), "microsoft")
+        self.assertEqual(ids["install.steps"].status, "ok", ids["install.steps"].detail)
+        self.assertEqual(ids["fixes.richedit.system32.msftedit.dll"].status, "ok")
+        self.assertNotIn("fixes.wineriched", ids)
 
 
 if __name__ == "__main__":
