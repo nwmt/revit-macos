@@ -614,12 +614,14 @@ static HRESULT point_emul(ITextRange *r, LONG type, LONG *x, LONG *y)
     if (!(ts = rx_ts_of(r)) || !range_se(r, &s, &e)) return E_NOTIMPL;
     pos = (type & tomStart) ? s : e;
     ts_send(ts, EM_POSFROMCHAR, (WPARAM)&pt, pos);
-    if (type & TA_RIGHT) {   /* Microsoft: the right edge of the character at pos (Revit asks for 0..len-1) */
+    /* TA_CENTER (6) contains the TA_RIGHT bit (2): compare the pair of bits, not one */
+    if ((type & TA_CENTER) == TA_RIGHT || (type & TA_CENTER) == TA_CENTER) {
+        /* Microsoft: the right edge (TA_RIGHT; Revit asks for 0..len-1) or the middle (TA_CENTER) of the character at pos */
         POINTL pr = {0, 0};
         LONG len = (LONG)ts_send(ts, WM_GETTEXTLENGTH, 0, 0);
         if (pos < len && line_of(ts, pos + 1) == line_of(ts, pos)) {
             ts_send(ts, EM_POSFROMCHAR, (WPARAM)&pr, pos + 1);
-            if (pr.x > pt.x) pt.x = pr.x;
+            if (pr.x > pt.x) pt.x = (type & TA_CENTER) == TA_CENTER ? pt.x + (pr.x - pt.x) / 2 : pr.x;
         }
     }
     /* TA_BASELINE includes the TA_BOTTOM bit: asked first. Revit puts each line there */

@@ -193,8 +193,9 @@ mkdir -p "$BOTTLES/\$2/drive_c/Program Files/Autodesk/Revit \$1"; touch "$BOTTLE
 EOF
   chmod +x "$R/scripts/run-steps.sh"; inst 2027 rvt2027-t
   if [ "$RC" = 0 ] && grep -qx "not-ready during steps" "$T/calls" && [ ! -e "$BOTTLES/rvt2027-t/revit-macos/not-ready" ] \
-    && grep -qx "make-apps 2027 rvt2027-t" "$T/calls" && ! grep -q -- "--remove" "$T/calls"; then ok "not-ready from the bottle action until the install ends well"
-  else fail "not-ready from the bottle action until the install ends well" "rc=$RC
+    && [ "$(grep make-apps "$T/calls")" = "make-apps 2027 rvt2027-t --remove
+make-apps 2027 rvt2027-t" ]; then ok "not-ready from the bottle action until the install ends well; the old launchers go at the mark"
+  else fail "not-ready from the bottle action until the install ends well; the old launchers go at the mark" "rc=$RC
 $(cat "$T/calls")"; fi
   # TERM right after the bottle action (before the steps): one --remove, the mark stays
   prep; cat > "$R/scripts/new-bottle.sh" <<EOF
@@ -214,6 +215,23 @@ EOF
     ok "TERM after the bottle: one --remove, not ready"
   else fail "TERM after the bottle: one --remove, not ready" "rc=$RC
 $(cat "$T/calls" "$T/out")"; fi
+  # KILL after the bottle action: no exit handler runs; the launchers are already gone and the mark stays
+  prep; cat > "$R/scripts/new-bottle.sh" <<EOF
+#!/bin/bash
+mkdir -p "$BOTTLES/\$2/drive_c"; printf '[Bottle]\n"Description" = "Revit %s"\n' "\$1" > "$BOTTLES/\$2/cxbottle.conf"
+echo "bottle made" >> "$T/calls"
+EOF
+  cat > "$R/scripts/run-steps.sh" <<EOF
+#!/bin/bash
+echo "run-steps started" >> "$T/calls"; sleep 10 >/dev/null 2>&1 9>&- & wait \$!
+EOF
+  chmod +x "$R/scripts/new-bottle.sh" "$R/scripts/run-steps.sh"
+  (cd / && exec "${INST_ENV[@]}" /bin/bash "$R/install.sh" 2027 rvt2027-t) > "$T/out" 2>&1 & ip=$!
+  for i in $(seq 1 50); do grep -q "run-steps started" "$T/calls" 2>/dev/null && break; sleep 0.1; done
+  kill -KILL "$ip"; wait "$ip" 2>/dev/null
+  if [ "$(grep -c -- "--remove" "$T/calls")" = 1 ] && [ -e "$BOTTLES/rvt2027-t/revit-macos/not-ready" ]; then
+    ok "KILL after the bottle: the launchers were already removed, not ready"
+  else fail "KILL after the bottle: the launchers were already removed, not ready" "$(cat "$T/calls" "$T/out")"; fi
   # 2020 and 2027 need no msls31.dll; 2024 does
   prep; rm "$R/installers/redist/win7sp1/x64/msls31.dll"
   for y in 2020 2027; do inst "$y" "rvt$y-t"; ! grep -qF "msls31.dll missing" <<<"$OUT" && ok "$y installs without msls31.dll" || fail "$y installs without msls31.dll" "$OUT"; done

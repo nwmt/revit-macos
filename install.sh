@@ -187,13 +187,15 @@ bottle_ours() { # $1 = exit code of the bottle action, empty when it did not end
   if [ "${1:-}" = 0 ] || [ "$(bottle_identity)" != "$BOTTLE_BEFORE" ]; then
     RUNLOG_KIND=install
     [ ! -d "$B" ] || { mkdir -p "$B/revit-macos" && : > "$B/revit-macos/not-ready"; } 2>/dev/null || return 1
+    # the old launchers go now, not only on exit: a killed run never reaches the exit handler
+    "$ROOT/scripts/make-apps.sh" "$YEAR" "$BOTTLE" --remove </dev/null 7>&- && APPS_GONE=1 || echo "Could not remove the apps of $BOTTLE." >&2
   fi
 }
-INSTALL_DONE=0
+INSTALL_DONE=0; APPS_GONE=0
 install_exit() { # an install that made the bottle its own and did not end well: the mark stays, the launchers go (once)
   [ "$RUNLOG_KIND" = install ] && [ "$INSTALL_DONE" != 1 ] || return 0
   [ ! -d "$B" ] || { mkdir -p "$B/revit-macos" && : > "$B/revit-macos/not-ready"; } 2>/dev/null
-  "$ROOT/scripts/make-apps.sh" "$YEAR" "$BOTTLE" --remove </dev/null 7>&- || echo "Could not remove the apps of $BOTTLE." >&2
+  [ "$APPS_GONE" = 1 ] || "$ROOT/scripts/make-apps.sh" "$YEAR" "$BOTTLE" --remove </dev/null 7>&- || echo "Could not remove the apps of $BOTTLE." >&2
 }
 RUNLOG_REQUESTED="${STEPS[*]}"; RUNLOG_EXTRACTED="$DST"; trap 'rc_=$?; bottle_ours; install_exit; runlog_exit $rc_; rm -f "$SL"' EXIT
 cp "$SL" "$RUN_DIR/source.list"; export REVIT_SOURCE_LIST="$RUN_DIR/source.list"

@@ -571,6 +571,14 @@ class Bottle(Sandbox):
         self.assertNotIn("bottle.app.signin-others",
                          self.by_id(self.checks(profile=dict(PROFILE, SIGNIN="adsso"))))   # signs in in Revit's window
 
+    def test_install_that_did_not_finish_is_a_failure_and_makes_no_app_advice(self):
+        self.write(os.path.join(self.b, "revit-macos", "not-ready"), "")
+        cs = self.checks()
+        c = self.by_id(cs)["bottle.not_ready"]
+        self.assertEqual(c.status, "fail")
+        self.assertIn("rebuild", c.fix)
+        self.assertFalse([x for x in cs if x.id.startswith("bottle.app.")])   # make-apps would only make a dead app
+
     def test_bottle_that_cannot_be_checked(self):
         cs = self.checks(bottle="rvt2025-x")
         self.assertEqual(self.problems(cs, "bottle"), [("bottle.exists", "fail")])

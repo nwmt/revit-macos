@@ -995,6 +995,7 @@ def collect_bottle(ctx):
         b["gdrive"] = gdrive.state(p)   # no email, no paths
     except OSError:
         b["gdrive"] = None
+    b["not_ready"] = os.path.exists(os.path.join(p, "revit-macos", "not-ready"))
     b["wineserver"] = wineserver_last(p)
     b["watch"] = {"copy": first_line(os.path.join(p, "revit-macos", "watch-server.pl")),
                   "want": first_line(os.path.join(ctx.root, WATCH))}
@@ -1996,6 +1997,9 @@ def bottle_checks(f):
         return out + [Check("bottle.year", "fail", f"bottle {name} is for Revit {', '.join(map(str, ys))}, not {y}",
                             fix="check the year and the bottle name")]
     out.append(Check("bottle.year", "ok", f"bottle {name} is for Revit {y}"))
+    if b.get("not_ready"):
+        out.append(Check("bottle.not_ready", "fail", f"the install of Revit {y} in {name} did not finish: it cannot start",
+                         fix=f"./revit rebuild {y}{f['sfx']} or ./revit rollback {y}{f['sfx']}"))
     gone = [n for n, ok in sorted((b.get("registry") or {}).items()) if not ok]
     if gone:
         out.append(Check("bottle.registry", "fail", f"the bottle's registry is missing ({', '.join(gone)})",
@@ -2029,7 +2033,8 @@ def bottle_checks(f):
     elif d.get("kind") == "folder":
         out.append(Check("bottle.documents", "info",
                          "Documents in the bottle is not linked to your Mac: files in it are deleted with the bottle"))
-    out += app_checks(f, b)
+    if not b.get("not_ready"):   # its apps are removed on purpose; making them again would not help
+        out += app_checks(f, b)
     out += install_checks(f, b) + since_install(f, b)
     out += winetext_check(f, b)   # also without Revit.exe: an install stopped before the check leaves the files to see
     if b.get("revit_exe"):
