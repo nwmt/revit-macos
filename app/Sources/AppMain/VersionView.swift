@@ -342,7 +342,7 @@ private struct MaintenanceTab: View {
                 HStack {
                     Button("Show logs") { showLogs() }
                     Button(app.revitStarting[ref.bottle] != nil ? "Starting…" : "Start with a log") { startLog() }
-                        .disabled(bottle.running || app.isBusy || app.revitStarting[ref.bottle] != nil)
+                        .disabled(bottle.running || !bottle.ready || app.isBusy || app.revitStarting[ref.bottle] != nil)
                     Button("Report a problem…") { Task { await Report.copy(app: app, year: ref.year, bottle: ref.bottle, logDir: nil) } }
                 }
                 if logStarted { Text("Make the problem happen, quit Revit, then use Report a problem.").font(.callout) }

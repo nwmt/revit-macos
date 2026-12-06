@@ -14,6 +14,8 @@ revit_bottle_name_ok "$2" || usage_die "Bottle name may contain only letters, di
 BE="${3:-default}"; FILE="${4:-}"
 lock_take --busy-exit 75 "launch.sh $YEAR $2"
 bottle_guard must_exist "$YEAR" "$2"
+# an install that did not finish starts nothing, as ./revit start; here under the lock, before anything is written
+[ ! -e "$(bottle_path "$2")/revit-macos/not-ready" ] || die "The install of Revit $YEAR in $2 did not finish. Run ./revit rebuild $YEAR$(bottle_sfx "$2" "$YEAR") or ./revit rollback $YEAR$(bottle_sfx "$2" "$YEAR")."
 # a bottle set to network=offline (./revit set): the whole run again under scripts/offline-start.sh (no internet), as
 # the Revit app does. Under the lock: the run inherits it (fd 9), and the mode cannot change meanwhile. A mode file that
 # says anything but online counts as offline, as in the Revit app

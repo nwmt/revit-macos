@@ -375,6 +375,15 @@ reset; bottle rvt2024-a 2024 2024; run "" debug 2024; expect "debug starts Revit
 check "debug passes the year" called "launch.sh 2024 rvt2024-a |"
 reset; bottle rvt2024-a 2024 2024; fake_revit rvt2024-a 2024; run "" debug 2024
 expect "debug refuses while Revit runs" 1 "Revit 2024 is running in rvt2024-a."
+reset; bottle rvt2024-a 2024 2024; mkdir -p "$BOTTLES/rvt2024-a/revit-macos"; : > "$BOTTLES/rvt2024-a/revit-macos/not-ready"
+run "" debug 2024
+expect "debug: an install that did not finish is refused" 1 "The install of Revit 2024 in rvt2024-a did not finish. Run ./revit rebuild 2024 or ./revit rollback 2024."
+check "debug: not ready, Revit is not started" not_called "launch.sh"
+cp "$REPO/scripts/launch.sh" "$R/scripts/launch-real.sh"   # the check itself, under the lock: launch.sh run as it is
+printf '#!/bin/bash\necho "wine $*" >> "%s"\n' "$CALLS" > "$CXF/bin/wine"; chmod +x "$CXF/bin/wine"   # any Wine call is seen
+(cd / && env "${CLEAN_ENV[@]}" HOME="$H" REVIT_CX="$CXF" /bin/bash "$R/scripts/launch-real.sh" 2024 rvt2024-a > "$T/o" 2>&1); rc=$?
+check "launch.sh: not ready → refused before Wine, no start mark, no log folder" eval '[ "$rc" = 1 ] && grep -qF "The install of Revit 2024 in rvt2024-a did not finish." "$T/o" && [ ! -e "$BOTTLES/rvt2024-a/revit-macos/open-start" ] && ! grep -q "^wine" "$CALLS" && ! ls "$R"/logs/rvt2024-a/*-debug >/dev/null 2>&1'
+rm -f "$CXF/bin/wine"
 
 # ---- rebuild ----
 reset; bottle rvt2024-a 2024 2024; run "no" rebuild 2024; expect "rebuild can be cancelled" 1 "Cancelled. Nothing changed."

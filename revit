@@ -805,6 +805,7 @@ case "$CMD" in
     else /usr/bin/perl -CO -MJSON::PP -e 'for (@{decode_json($ARGV[0])->{files}}) { print "  $_->{name}  $_->{where}\n" }' "$r_out"; fi ;;
   debug)
     need_crossover; bottle_guard must_exist "$YEAR" "$NAME"
+    [ ! -e "$B/revit-macos/not-ready" ] || die "The install of Revit $YEAR in $NAME did not finish. Run ./revit rebuild $YEAR$SFX or ./revit rollback $YEAR$SFX."
     "$ROOT/scripts/launch.sh" "$YEAR" "$NAME" || exit $?   # 75: the lock is busy, try again
     echo "Make the problem happen, quit Revit, then run ./revit report $YEAR$SFX." ;;
   rebuild|update)
