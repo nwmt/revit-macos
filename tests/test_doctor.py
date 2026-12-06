@@ -1822,7 +1822,7 @@ class WineText(Sandbox):
 
     def test_wildcard_override_flagged(self):
         self.write(os.path.join(self.b, "user.reg"), "WINE REGISTRY Version 2\n\n"
-                   "[Software\\\\Wine\\\\DllOverrides] 1\n\"*msls31\"=\"native,builtin\"\n\n")
+                   "[Software\\\\Wine\\\\DllOverrides] 1\n\"*msls31\"=\"native\"\n\n")
         c = self.ids()["fixes.wineriched"]
         self.assertEqual(c.status, "fail")
         self.assertIn("msls31.dll (DllOverrides)", c.title)
