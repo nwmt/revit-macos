@@ -110,13 +110,15 @@ in_repo 'for p in "$HOME/not/there/yet" "'"$T"'/link/sub" "'"$T"'/dangling"; do 
 check "free_gb and volume_id: a number for a path that is not there, a link, a link to nothing" \
   eval '[ "$(grep -cE "^[0-9]+$" <<<"$OUT")" = 6 ] && [ "$(sed -n 2p <<<"$OUT")" = "$(stat -f %d "$T")" ]'
 reset; in_repo 'load_profile 2020 && echo "${#STEPS[@]} ${STEPS[0]} ${STEPS[23]}"'; expect "the 2020 profile has its 24 steps" 0 "24 netfx gdrive"
-reset; in_repo 'for y in 2020 2026 2027; do load_profile $y; in_list richedit "${STEPS[@]}" || in_list tlbpin "${STEPS[@]}" || echo "$y ${#RICHEDIT[@]} $CRITICAL_EXTRA"; done'
-expect "2020, 2026 and 2027: no richedit or tlbpin, ncryptshim rvtfix wineriched critical" 0 "2020 0 ncryptshim rvtfix wineriched
+reset; in_repo 'for y in 2020 2025 2026 2027; do load_profile $y; in_list richedit "${STEPS[@]}" || in_list tlbpin "${STEPS[@]}" || echo "$y ${#RICHEDIT[@]} $CRITICAL_EXTRA"; done'
+expect "2020 and 2025-2027: no richedit or tlbpin, ncryptshim rvtfix wineriched critical" 0 "2020 0 ncryptshim rvtfix wineriched
+2025 0 ncryptshim rvtfix wineriched
 2026 0 ncryptshim rvtfix wineriched
 2027 0 ncryptshim rvtfix wineriched"
 reset; in_repo 'for y in "${REVIT_SUPPORTED[@]}"; do load_profile $y; s=" ${STEPS[*]} "; r="${s%% rvtfix *}"; w="${s%% wineriched *}"
   in_list wineriched "${STEPS[@]}" && [ $((${#r} < ${#w})) = 1 ] && echo "$y"; done; echo end'
-expect "wineriched comes after rvtfix, only in 2020, 2026 and 2027" 0 "2020
+expect "wineriched comes after rvtfix, only in 2020 and 2025-2027" 0 "2020
+2025
 2026
 2027
 end"
@@ -564,7 +566,7 @@ builtin_dll "$S20/usp10.dll"; printf 'WINE REGISTRY Version 2\n[Software\\\\Wine
 run_steps 2020 rvt2020-t wineriched; expect "wineriched: an override *riched20 fails" 1 "wineriched"
 rm "$BOTTLES/rvt2020-t/user.reg"; ln -s nowhere "$RV20/x"; run_steps 2020 rvt2020-t wineriched; expect "wineriched: clean again" 0 ""
 check "wineriched: nothing changed in the bottle" eval '! grep -q "reg add\|\[reg\]" "$CALLS"'
-for y in 2020 2026 2027; do for s in richedit tlbpin; do
+for y in 2020 2025 2026 2027; do for s in richedit tlbpin; do
   reset; mkbottle rvt$y-t $y $y; run_steps $y rvt$y-t rvtfix $s
   expect "run-steps $y $s: refused before any step" 2 "uses Wine's own RichEdit: step $s is not for it"
   check "run-steps $y $s: no step ran" eval '[ -z "$RUN" ] || [ ! -e "$RUN/summary.txt" ]'
@@ -582,6 +584,18 @@ expect "2026: a failed rvtfix stops the run" 1 "stopped"; check "2026: stopped, 
 reset; mkbottle rvt2026-t 2026 2026; mkdir -p "$BOTTLES/rvt2026-t/drive_c/windows/system32"; echo "ms riched20" > "$BOTTLES/rvt2026-t/drive_c/windows/system32/riched20.dll"
 run_steps 2026 rvt2026-t wineriched gdoff
 expect "2026: a Microsoft riched20 fails wineriched and stops the run" 1 "stopped"; check "2026: gdoff did not run after it" eval '[ -f "$RUN/stopped" ] && ! grep -q gdoff "$RUN/summary.txt"'
+reset; mkbottle rvt2025-t 2025 2025; no_shim rvtfix; run_steps 2025 rvt2025-t rvtfix wineriched
+expect "2025: a failed rvtfix stops the run" 1 "stopped"; check "2025: stopped, wineriched did not run" eval '[ -f "$RUN/stopped" ] && ! grep -q wineriched "$RUN/summary.txt"'
+reset; mkbottle rvt2025-t 2025 2025; no_shim ncryptshim; run_steps 2025 rvt2025-t ncryptshim rvtfix
+expect "2025: a failed ncryptshim stops the run" 1 "stopped"; check "2025: stopped, rvtfix did not run" eval '[ -f "$RUN/stopped" ] && ! grep -q rvtfix "$RUN/summary.txt"'
+reset; mkbottle rvt2025-t 2025 2025; mkdir -p "$BOTTLES/rvt2025-t/drive_c/windows/system32"; echo "ms riched20" > "$BOTTLES/rvt2025-t/drive_c/windows/system32/riched20.dll"
+run_steps 2025 rvt2025-t wineriched gdoff
+expect "2025: a Microsoft riched20 fails wineriched and stops the run" 1 "stopped"; check "2025: gdoff did not run after it" eval '[ -f "$RUN/stopped" ] && ! grep -q gdoff "$RUN/summary.txt"'
+# 2025 with no SP1 cache: its text steps run to the end and never ask for the Windows 7 download
+reset; mkbottle rvt2025-t 2025 2025; rm -rf "$R/installers/redist/win7sp1"
+printf '#!/bin/bash\necho get-win7-richedit >> "%s/win7calls"; exit 1\n' "$T" > "$R/scripts/get-win7-richedit.sh"; chmod +x "$R/scripts/get-win7-richedit.sh"
+run_steps 2025 rvt2025-t ncryptshim rvtfix wineriched gdoff
+expect "2025: text steps with no SP1 cache" 0 "gdoff"; check "2025: no stopped, no SP1 download" eval '[ ! -e "$RUN/stopped" ] && [ ! -e "$T/win7calls" ]'
 reset; mkbottle rvt2024-t 2024 2024; run_steps 2024 rvt2024-t tlbpin d3d9dxvk
 expect "2024: a failed tlbpin (no msls31) is not critical" 1 "d3d9dxvk"; check "2024: no stopped" test ! -e "$RUN/stopped"
 # rvtfix and tlbpin from one release: either step brings the other one of the bottle up to date (by its files)

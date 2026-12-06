@@ -138,10 +138,10 @@ def _richedit(p, y):
                    "a second MsftEdit.dll next to Revit.exe fails to load")]
 
 
-# bottles of 2020, 2026 and 2027 installed before their profiles moved to Wine's own RichEdit (rvtfix fix 18) still
+# bottles of 2020 and 2025–2027 installed before their profiles moved to Wine's own RichEdit (rvtfix fix 18) still
 # have Microsoft's; the profile no longer names those files, so their checks come from here
-LEGACY_RICHEDIT = {2020: ["riched20", "usp10", "msls31"], 2026: ["msftedit", "riched20", "usp10", "msls31"],
-                   2027: ["msftedit", "riched20", "usp10", "msls31"]}
+LEGACY_RICHEDIT = {2020: ["riched20", "usp10", "msls31"], 2025: ["msftedit", "riched20", "usp10", "msls31"],
+                   2026: ["msftedit", "riched20", "usp10", "msls31"], 2027: ["msftedit", "riched20", "usp10", "msls31"]}
 WINE_TEXT_DLLS = ["riched20", "riched32", "msftedit", "usp10", "msls31", "msls31_ms"]   # scripts/lib/versions.sh
 MS_TEXT_STEPS, WINE_TEXT_STEPS = ("richedit", "tlbpin"), ("wineriched",)
 
