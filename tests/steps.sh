@@ -590,6 +590,9 @@ check "tlbpin: rvtfix.dll and ncrypt.dll are this release's" eval 'cmp -s "$PRD/
 pair_bottle 2024; run_steps 2024 rvt2024-t rvtfix; expect "rvtfix over an old tlbpin" 0 "rvtfix"
 check "rvtfix: tlbpin is this release's, in both places" eval 'cmp -s "$PRD/msls31.dll" "$R/build/tlbpin/msls31.dll" && cmp -s "$PS32/msls31.dll" "$R/build/tlbpin/msls31.dll"'
 check "rvtfix: Microsoft's msls31_ms.dll stays" grep -q "ms msls31" "$PRD/msls31_ms.dll"
+pair_bottle 2027; rm "$PRD/msls31_ms.dll" "$PRD/msls31.dll"; run_steps 2027 rvt2027-t rvtfix
+expect "rvtfix: an old tlbpin only in system32" 0 "rvtfix"
+check "rvtfix: the old tlbpin in system32 is this release's (none in Revit's folder)" eval 'cmp -s "$PS32/msls31.dll" "$R/build/tlbpin/msls31.dll" && [ ! -e "$PRD/msls31.dll" ]'
 pair_bottle 2027; run_steps 2027 rvt2027-t rvtfix; expect "2027 with Microsoft's text: rvtfix over an old tlbpin" 0 "rvtfix"
 check "2027 with Microsoft's text: tlbpin is this release's" cmp -s "$PRD/msls31.dll" "$R/build/tlbpin/msls31.dll"
 pair_bottle 2024; rm "$PRD/msls31_ms.dll"; echo "ms msls31" > "$PRD/msls31.dll"; run_steps 2024 rvt2024-t rvtfix

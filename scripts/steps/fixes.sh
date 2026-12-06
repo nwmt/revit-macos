@@ -17,10 +17,9 @@ shim_pair_refresh() { # rvtfix and tlbpin come from one release: the cursor cach
   local s32="$B/drive_c/windows/system32"
   ensure_shim ncryptshim && ensure_shim rvtfix && ensure_shim tlbpin || return 1
   if [ -f "$RD/rvtfix.dll" ]; then cp "$(shim_dir)/ncryptshim/ncrypt.dll" "$(shim_dir)/rvtfix/rvtfix.dll" "$RD/" || return 1; fi
-  if [ -f "$RD/msls31_ms.dll" ] && python3 -I -B "$ROOT/tools/bottleread.py" forwarder "$RD/msls31.dll" msls31_ms; then
-    cp "$(shim_dir)/tlbpin/msls31.dll" "$RD/msls31.dll" || return 1
-    ! python3 -I -B "$ROOT/tools/bottleread.py" forwarder "$s32/msls31.dll" msls31_ms || cp "$(shim_dir)/tlbpin/msls31.dll" "$s32/msls31.dll" || return 1
-  fi
+  # each copy of tlbpin where it is, one apart from the other (an old bottle may have it in system32 only)
+  ! python3 -I -B "$ROOT/tools/bottleread.py" forwarder "$RD/msls31.dll" msls31_ms || cp "$(shim_dir)/tlbpin/msls31.dll" "$RD/msls31.dll" || return 1
+  ! python3 -I -B "$ROOT/tools/bottleread.py" forwarder "$s32/msls31.dll" msls31_ms || cp "$(shim_dir)/tlbpin/msls31.dll" "$s32/msls31.dll" || return 1
   return 0
 }
 step_rvtfix() { # Wine fixes inside the Revit process (tools/shims/rvtfix, loaded by our ncrypt.dll: run after ncryptshim),
