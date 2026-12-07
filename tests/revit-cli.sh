@@ -534,7 +534,7 @@ check "status: valid JSON" eval 'printf "%s" "$OUT" | /usr/bin/perl -MJSON::PP -
 check "status: a Revit bottle" grep -qF '{"name":"rvt2024-a","year":"2024","revit":true,"running":false,"revit_pids":[],"addins":[],"theme_mode":"","gdrive":{"mode": "auto", "mapping": "none", "accounts": "zero", "names": 0, "settings": false, "names_kind": "en"},' <<<"$OUT"
 check "status: a half-installed bottle" grep -qF '{"name":"rvt2025-b","year":"2025","revit":false,' <<<"$OUT"
 sj() { /usr/bin/perl -MJSON::PP -e 'my $d = decode_json($ARGV[0]); my ($b) = grep { $_->{name} eq $ARGV[1] } @{$d->{bottles}}; print JSON::PP->new->canonical->allow_nonref->encode($b->{$ARGV[2]})' "$OUT" "$1" "$2"; }
-check "status: support comes from the profile" eval '[ "$(sj rvt2024-a support)" = "{\"gaps\":\"First PDF print may produce nothing\",\"signin\":\"idmgr\",\"status\":\"works\",\"tested\":\"2024.3.6\"}" ]'
+check "status: support comes from the profile" eval '[ "$(sj rvt2024-a support)" = "{\"gaps\":\"First PDF print may produce nothing; PDF of 3D sheets hangs\",\"signin\":\"idmgr\",\"status\":\"works\",\"tested\":\"2024.3.6\"}" ]'
 check "status: settings only where the profile has the step" eval '[ "$(sj rvt2024-a settings)" = "{\"gdrive\":\"auto\"}" ]'
 check "status: a bottle no install record names" eval '[ "$(sj rvt2024-a built)" = null ]'
 check "status: the shims of this engine" grep -q '"shims_now":"' <<<"$OUT"
