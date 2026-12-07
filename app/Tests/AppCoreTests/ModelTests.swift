@@ -41,8 +41,8 @@ func data(_ s: String) -> Data { Data(s.utf8) }
 
 @Test func msls31NeededAndReadyDecode() throws {
     let head = #"{"crossover":{"found":true,"path":"/x","version":"26.3.0","supported":true},"rosetta":true,"msls31":false,"busy":{"busy":false,"command":"","run_id":"","pid":"","pid_start":"","pgid":"","ctx":""},"#
-    let s = try EngineStatus.decode(data(head + #""bottles":[{"name":"a","year":"2020","revit":true,"running":false,"addins":[],"ready":false},{"name":"b","year":"2024","revit":true,"running":false,"addins":[],"ready":true}],"msls31_needed":{"2020":false,"2024":true}}"#))
-    #expect(s.msls31Needed == ["2020": false, "2024": true])
+    let s = try EngineStatus.decode(data(head + #""bottles":[{"name":"a","year":"2020","revit":true,"running":false,"addins":[],"ready":false},{"name":"b","year":"2024","revit":true,"running":false,"addins":[],"ready":true}],"msls31_needed":{"2020":false,"2023":true}}"#))
+    #expect(s.msls31Needed == ["2020": false, "2023": true])
     #expect(!s.bottles[0].ready); #expect(s.bottles[1].ready)
     let old = try EngineStatus.decode(data(head + #""bottles":[{"name":"a","year":"2020","revit":true,"running":false,"addins":[]}]}"#))
     #expect(old.msls31Needed == nil); #expect(old.bottles[0].ready)   // an older engine: asks as before, every bottle ready

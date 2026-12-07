@@ -49,9 +49,10 @@ done
 # ---- install.sh, run for real with stub actions ----
 prep() { # preflight passes: fake CrossOver and tools, an unpacked installer, msls31.dll; every action is a stub
     reset; mkdir -p "$CXF/bin" "$T/bin" "$R/installers/extracted/revit2024" "$R/installers/extracted/revit2020" \
-      "$R/installers/extracted/revit2027" "$R/installers/extracted/revit2026" "$R/installers/extracted/revit2025" "$R/installers/redist/win7sp1/x64"
+      "$R/installers/extracted/revit2027" "$R/installers/extracted/revit2026" "$R/installers/extracted/revit2025" "$R/installers/extracted/revit2023" "$R/installers/redist/win7sp1/x64"
     echo '<Setup/>' > "$R/installers/extracted/revit2020/setup.xml"; echo '<Setup/>' > "$R/installers/extracted/revit2027/setup.xml"
     echo '<Setup/>' > "$R/installers/extracted/revit2026/setup.xml"; echo '<Setup/>' > "$R/installers/extracted/revit2025/setup.xml"
+    echo '<Setup/>' > "$R/installers/extracted/revit2023/setup.xml"
     # the Mac hardware checks pass in the sandbox copy, so these runs work on any machine
     sed -i '' -e 's|sysctl -n hw.optional.arm64|echo 1|' -e 's|sysctl -n sysctl.proc_translated|echo 0|' \
       -e 's|/usr/bin/arch -x86_64 /usr/bin/true|true|' "$R/install.sh"
@@ -172,7 +173,7 @@ EOF
 $(cat "$T/calls" "$T/out")"; fi
   # a critical step that failed (the runner leaves stopped): install.sh stops without apps, and removes the bottle's
   # launchers once (a rebuild keeps the name: the old ones would start the half-made bottle); the bottle stays not ready
-  for yc in "2020 ncryptshim" "2020 rvtfix" "2020 wineriched" "2025 ncryptshim" "2025 rvtfix" "2025 wineriched" "2026 ncryptshim" "2026 rvtfix" "2026 wineriched" "2027 ncryptshim" "2027 rvtfix" "2027 wineriched" "2024 rvt"; do
+  for yc in "2020 ncryptshim" "2020 rvtfix" "2020 wineriched" "2024 ncryptshim" "2024 rvtfix" "2024 wineriched" "2025 ncryptshim" "2025 rvtfix" "2025 wineriched" "2026 ncryptshim" "2026 rvtfix" "2026 wineriched" "2027 ncryptshim" "2027 rvtfix" "2027 wineriched" "2024 rvt"; do
     y="${yc% *}"; st="${yc#* }"; prep; cat > "$R/scripts/run-steps.sh" <<EOF
 #!/bin/bash
 echo "run-steps \$*" >> "$T/calls"
@@ -233,11 +234,13 @@ EOF
   if [ "$(grep -c -- "--remove" "$T/calls")" = 1 ] && [ -e "$BOTTLES/rvt2027-t/revit-macos/not-ready" ]; then
     ok "KILL after the bottle: the launchers were already removed, not ready"
   else fail "KILL after the bottle: the launchers were already removed, not ready" "$(cat "$T/calls" "$T/out")"; fi
-  # 2020 and 2025-2027 need no msls31.dll; 2024 does
+  # 2020 and 2024-2027 need no msls31.dll; 2023 does
   prep; rm "$R/installers/redist/win7sp1/x64/msls31.dll"
-  for y in 2020 2025 2026 2027; do inst "$y" "rvt$y-t"; ! grep -qF "msls31.dll missing" <<<"$OUT" && ok "$y installs without msls31.dll" || fail "$y installs without msls31.dll" "$OUT"; done
-  inst 2024 rvt2024-t; [ "$RC" = 1 ] && grep -qF "msls31.dll missing" <<<"$OUT" && ok "2024 asks for msls31.dll" || fail "2024 asks for msls31.dll" "$OUT"
-  # 2026 with no SP1 cache at all ends well: the runner ran, launchers made, the bottle ready; the RichEdit download never
+  for y in 2020 2024 2025 2026 2027; do inst "$y" "rvt$y-t"; ! grep -qF "msls31.dll missing" <<<"$OUT" && ok "$y installs without msls31.dll" || fail "$y installs without msls31.dll" "$OUT"; done
+  inst 2023 rvt2023-t; [ "$RC" = 1 ] && grep -qF "msls31.dll missing" <<<"$OUT" && ok "2023 asks for msls31.dll" || fail "2023 asks for msls31.dll" "$OUT"
+  # 2024 and 2026 with no SP1 cache at all end well: the runner ran, launchers made, the bottle ready; the RichEdit
+  # download never
+  for y in 2024 2026; do
   prep; rm -rf "$R/installers/redist/win7sp1"
   printf '#!/bin/bash\necho "get-win7-richedit $*" >> "%s/calls"; exit 1\n' "$T" > "$R/scripts/get-win7-richedit.sh"
   cat > "$R/scripts/run-steps.sh" <<EOF
@@ -245,12 +248,13 @@ EOF
 echo "run-steps \$*" >> "$T/calls"
 mkdir -p "$BOTTLES/\$2/drive_c/Program Files/Autodesk/Revit \$1"; touch "$BOTTLES/\$2/drive_c/Program Files/Autodesk/Revit \$1/Revit.exe"
 EOF
-  chmod +x "$R/scripts/run-steps.sh" "$R/scripts/get-win7-richedit.sh"; inst 2026 rvt2026-t
-  if [ "$RC" = 0 ] && grep -q "^run-steps 2026 rvt2026-t" "$T/calls" && grep -qx "make-apps 2026 rvt2026-t" "$T/calls" \
-    && ! grep -q get-win7-richedit "$T/calls" && [ ! -e "$BOTTLES/rvt2026-t/revit-macos/not-ready" ]; then ok "2026 installs with no SP1 cache: apps made, ready"
-  else fail "2026 installs with no SP1 cache: apps made, ready" "rc=$RC
+  chmod +x "$R/scripts/run-steps.sh" "$R/scripts/get-win7-richedit.sh"; inst $y rvt$y-t
+  if [ "$RC" = 0 ] && grep -q "^run-steps $y rvt$y-t" "$T/calls" && grep -qx "make-apps $y rvt$y-t" "$T/calls" \
+    && ! grep -q get-win7-richedit "$T/calls" && [ ! -e "$BOTTLES/rvt$y-t/revit-macos/not-ready" ]; then ok "$y installs with no SP1 cache: apps made, ready"
+  else fail "$y installs with no SP1 cache: apps made, ready" "rc=$RC
 $(cat "$T/calls")
 $OUT"; fi
+  done
   prep; mkdir -p "$T/data/installers/extracted/revit2024" "$T/data/installers/redist/win7sp1/x64"
   echo '<Setup/>' > "$T/data/installers/extracted/revit2024/setup.xml"; touch "$T/data/installers/redist/win7sp1/x64/msls31.dll"
   rm -rf "$R/installers"; chmod -R a-w "$R"

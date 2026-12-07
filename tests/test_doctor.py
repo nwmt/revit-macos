@@ -1742,7 +1742,7 @@ WT_DLLS = ["riched20", "riched32", "msftedit", "usp10", "msls31", "msls31_ms"]
 
 
 class WineText(Sandbox):
-    """2020 and 2025–2027 run text on Wine's own RichEdit; bottles installed before that still have Microsoft's."""
+    """2020 and 2024–2027 run text on Wine's own RichEdit; bottles installed before that still have Microsoft's."""
     year, name = 2020, "rvt2020-a"
     profile = dict(PROFILE, YEAR=2020, STEPS=["ncryptshim", "rvtfix", "wineriched", "warpshim"], RICHEDIT=[],
                    WINE_TEXT_DLLS=WT_DLLS)
@@ -1885,6 +1885,43 @@ class WineText2025(WineText):
         self.old_bottle_checked(True)
 
     def test_microsoft_2025_without_record(self):
+        self.old_bottle_checked(False)
+
+
+class WineText2024(WineText):
+    """2024, last of the Microsoft years to move: its old file set written out here, and the checks of an old bottle
+    judged by their outcome (both tlbpin copies ok; one gone fails)."""
+    year, name = 2024, "rvt2024-a"
+    profile = dict(WineText.profile, YEAR=2024)
+    OLD = ("msftedit", "riched20", "usp10", "msls31")
+
+    def old_bottle(self, with_record):
+        self.records_clear()
+        self.ms_files(self.OLD)
+        shim = self.shim("tlbpin")
+        for d in (dr.S32, dr.rd(self.year)):   # tlbpin: our msls31.dll, Microsoft's beside it as msls31_ms.dll
+            self.write(os.path.join(self.b, d, "msls31.dll"), shim)
+            self.write(os.path.join(self.b, d, "msls31_ms.dll"), "ms msls31")
+        if with_record:
+            self.record(requested=self.MS)
+
+    def old_bottle_checked(self, with_record):
+        self.old_bottle(with_record)
+        ids = self.ids()
+        self.assertEqual(dr.text_mode(self.facts, self.facts["b"]), "microsoft")
+        self.assertEqual(ids["fixes.richedit.system32.msftedit.dll"].status, "ok")
+        self.assertEqual(ids["fixes.tlbpin.system32.msls31.dll"].status, "ok")
+        self.assertEqual(ids["fixes.tlbpin.revit.msls31.dll"].status, "ok")
+        self.assertNotIn("fixes.wineriched", ids)
+        os.remove(os.path.join(self.b, dr.rd(self.year), "msls31.dll"))
+        ids = self.ids()
+        self.assertNotEqual(ids["fixes.tlbpin.revit.msls31.dll"].status, "ok")
+        self.assertEqual(ids["fixes.tlbpin.system32.msls31.dll"].status, "ok")
+
+    def test_microsoft_2024_with_record(self):
+        self.old_bottle_checked(True)
+
+    def test_microsoft_2024_without_record(self):
         self.old_bottle_checked(False)
 
 

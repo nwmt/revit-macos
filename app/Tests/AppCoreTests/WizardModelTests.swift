@@ -58,7 +58,7 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         #expect(w.wizard.firstOpen == .installer); #expect(w.wizard.state(.check) == .waiting); #expect(w.wizard.state(.install) == .waiting)
     }
 
-    static let needed = #"{"2020":false,"2024":true,"2025":false,"2026":false,"2027":false}"#
+    static let needed = #"{"2020":false,"2023":true,"2024":false,"2025":false,"2026":false,"2027":false}"#
 
     func pick(_ w: WizardHarness, _ year: Int) async {
         let p = "/tmp/Revit \(year)"
@@ -68,7 +68,7 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         await w.wizard.chooseInstaller(URL(fileURLWithPath: p))
     }
 
-    @Test(arguments: [2020, 2025, 2026, 2027]) func aWineTextYearNeedsNoMsls31(_ year: Int) async {
+    @Test(arguments: [2020, 2024, 2025, 2026, 2027]) func aWineTextYearNeedsNoMsls31(_ year: Int) async {
         let w = WizardHarness()
         await w.status(wizardStatus(msls31: false, needed: Self.needed))
         await pick(w, year)
@@ -79,10 +79,10 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         #expect(await w.h.fake.started.last?.contains(String(year)) == true)
     }
 
-    @Test func year2024WaitsForMsls31() async {
+    @Test func year2023WaitsForMsls31() async {
         let w = WizardHarness()
         await w.status(wizardStatus(msls31: false, needed: Self.needed))
-        await pick(w, 2024)
+        await pick(w, 2023)
         #expect(w.wizard.asksMsls31); #expect(!w.wizard.passed(.installer))
         #expect(w.wizard.firstOpen == .msls31); #expect(w.wizard.state(.check) == .waiting)
         await w.wizard.runCheck()
@@ -100,7 +100,7 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         let w = WizardHarness()
         await w.status(wizardStatus(msls31: false, needed: Self.needed))
         await pick(w, 2020); #expect(!w.wizard.asksMsls31); #expect(w.wizard.passed(.installer))
-        await pick(w, 2024); #expect(w.wizard.asksMsls31); #expect(!w.wizard.passed(.installer))
+        await pick(w, 2023); #expect(w.wizard.asksMsls31); #expect(!w.wizard.passed(.installer))
         await pick(w, 2020); #expect(!w.wizard.asksMsls31); #expect(w.wizard.passed(.installer))
     }
 
