@@ -1742,7 +1742,7 @@ WT_DLLS = ["riched20", "riched32", "msftedit", "usp10", "msls31", "msls31_ms"]
 
 
 class WineText(Sandbox):
-    """2020 and 2024–2027 run text on Wine's own RichEdit; bottles installed before that still have Microsoft's."""
+    """2020 and 2023–2027 run text on Wine's own RichEdit; bottles installed before that still have Microsoft's."""
     year, name = 2020, "rvt2020-a"
     profile = dict(PROFILE, YEAR=2020, STEPS=["ncryptshim", "rvtfix", "wineriched", "warpshim"], RICHEDIT=[],
                    WINE_TEXT_DLLS=WT_DLLS)
@@ -1918,11 +1918,17 @@ class WineText2024(WineText):
         self.assertNotEqual(ids["fixes.tlbpin.revit.msls31.dll"].status, "ok")
         self.assertEqual(ids["fixes.tlbpin.system32.msls31.dll"].status, "ok")
 
-    def test_microsoft_2024_with_record(self):
+    def test_microsoft_old_with_record(self):
         self.old_bottle_checked(True)
 
-    def test_microsoft_2024_without_record(self):
+    def test_microsoft_old_without_record(self):
         self.old_bottle_checked(False)
+
+
+class WineText2023(WineText2024):
+    """2023: the same old file set as 2024 (msftedit, riched20, usp10, msls31 with tlbpin)."""
+    year, name = 2023, "rvt2023-a"
+    profile = dict(WineText.profile, YEAR=2023)
 
 
 if __name__ == "__main__":

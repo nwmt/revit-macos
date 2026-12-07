@@ -7,13 +7,14 @@ DOTNET=netfx48
 PRODKEY=829O1
 SIGNIN=adsso
 LICENSING_OK="84"                  # its service cannot start under Wine before the svcshim step
-STEPS=(vc fonts netfx licensing svcshim adsso rvt pkgs register ncryptshim ssoenv wbemshim d3d9dxvk richedit tlbpin
-  warpshim gdoff rvtfix dynamo gdrive)
+STEPS=(vc fonts netfx licensing svcshim adsso rvt pkgs register ncryptshim ssoenv wbemshim d3d9dxvk warpshim gdoff
+  rvtfix wineriched dynamo gdrive)
 # core ODIS packages (names from manifest/app.RVT.xml): no Dynamo, Twinmotion, other languages; materials CM2023/…2023
 PKGS="RCLC|RCLCRVT|RVTCPSTLCON|REX Framework|REX Revit|RSA CommonData|RSA COM|RSA Interop|RSA RoReinf|CM2023|CMILB2023|PrismBaseImageLibrary2023|PrismLowImageLibrary2023|PrismMediumImageLibrary2023|UNITSCHEMAS|RCLEENU|RET|GenerativeDesign"
 REVITINI=()
 THEME=0
-RICHEDIT=(msftedit riched20 usp10 msls31)
+RICHEDIT=()                        # text on Wine's own RichEdit (rvtfix fix 18): no Microsoft files, no msls31.dll
+CRITICAL_EXTRA="ncryptshim rvtfix wineriched"   # without them text crashes Revit: a failure stops the install
 RVTFIX_ENV=()
 DYNAMO=2.13
 ADDIN_STEPS=(revitlookup pyrevit trust wpfsw check)
