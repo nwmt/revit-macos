@@ -46,7 +46,7 @@ Each fact lives in one place. Other pages link to it instead of repeating it.
 | Fact | Lives in |
 |---|---|
 | Version status | First line of `versions/<year>.md`; the summary in the README table; `STATUS`, `TESTED` and `GAPS` in `scripts/profiles/<year>.sh` for the app (`tests/plans.sh` compares the three) |
-| Requirements for all versions (Mac, CrossOver, Rosetta 2, Homebrew, license, msls31.dll) | README |
+| Requirements for all versions (Mac, CrossOver, Rosetta 2, Homebrew, license) | README |
 | Which file goes where; disk space per version | `installers/README.md` |
 | Install, `./revit` commands, updating, restore points | README |
 | First launch (2020, 2023 and 2024 and newer) | README |
