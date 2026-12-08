@@ -1742,7 +1742,7 @@ WT_DLLS = ["riched20", "riched32", "msftedit", "usp10", "msls31", "msls31_ms"]
 
 
 class WineText(Sandbox):
-    """2020 and 2023–2027 run text on Wine's own RichEdit; bottles installed before that still have Microsoft's."""
+    """2020–2027 run text on Wine's own RichEdit; bottles installed before that still have Microsoft's."""
     year, name = 2020, "rvt2020-a"
     profile = dict(PROFILE, YEAR=2020, STEPS=["ncryptshim", "rvtfix", "wineriched", "warpshim"], RICHEDIT=[],
                    WINE_TEXT_DLLS=WT_DLLS)
@@ -1876,7 +1876,7 @@ class WineText2025(WineText):
             self.record(requested=self.MS)
         ids = self.ids()
         self.assertEqual(dr.text_mode(self.facts, self.facts["b"]), "microsoft")
-        self.assertEqual(ids["fixes.richedit.system32.msftedit.dll"].status, "ok")
+        self.assertEqual(ids["fixes.richedit.system32.%s.dll" % self.OLD[0]].status, "ok")
         self.assertIn("fixes.tlbpin.system32.msls31.dll", ids)
         self.assertIn("fixes.tlbpin.revit.msls31.dll", ids)
         self.assertNotIn("fixes.wineriched", ids)
@@ -1909,7 +1909,7 @@ class WineText2024(WineText):
         self.old_bottle(with_record)
         ids = self.ids()
         self.assertEqual(dr.text_mode(self.facts, self.facts["b"]), "microsoft")
-        self.assertEqual(ids["fixes.richedit.system32.msftedit.dll"].status, "ok")
+        self.assertEqual(ids["fixes.richedit.system32.%s.dll" % self.OLD[0]].status, "ok")
         self.assertEqual(ids["fixes.tlbpin.system32.msls31.dll"].status, "ok")
         self.assertEqual(ids["fixes.tlbpin.revit.msls31.dll"].status, "ok")
         self.assertNotIn("fixes.wineriched", ids)
@@ -1929,6 +1929,13 @@ class WineText2023(WineText2024):
     """2023: the same old file set as 2024 (msftedit, riched20, usp10, msls31 with tlbpin)."""
     year, name = 2023, "rvt2023-a"
     profile = dict(WineText.profile, YEAR=2023)
+
+
+class WineText2021(WineText2024):
+    """2021: the old file set of 2020 (riched20, usp10, msls31 with tlbpin), no msftedit."""
+    year, name = 2021, "rvt2021-a"
+    profile = dict(WineText.profile, YEAR=2021)
+    OLD = ("riched20", "usp10", "msls31")
 
 
 if __name__ == "__main__":

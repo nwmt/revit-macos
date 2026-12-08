@@ -28,7 +28,7 @@ reset() {
 }
 
 # ---- snapshots ----
-for y in 2020 2023 2024 2025 2026 2027; do
+for y in 2020 2021 2023 2024 2025 2026 2027; do
   reset
   out="$(cd / && env "${CLEAN_ENV[@]}" HOME="$H" REVIT_CX="$T/no-crossover" /bin/bash "$R/revit" check "$y" 2>&1 | sed -n '/^Plan:/,$p')"
   if [ "${UPDATE:-0}" = 1 ]; then printf '%s\n' "$out" > "$REPO/tests/plans/$y.txt"; ok "plan $y written"
@@ -173,7 +173,7 @@ EOF
 $(cat "$T/calls" "$T/out")"; fi
   # a critical step that failed (the runner leaves stopped): install.sh stops without apps, and removes the bottle's
   # launchers once (a rebuild keeps the name: the old ones would start the half-made bottle); the bottle stays not ready
-  for yc in "2020 ncryptshim" "2020 rvtfix" "2020 wineriched" "2023 ncryptshim" "2023 rvtfix" "2023 wineriched" "2024 ncryptshim" "2024 rvtfix" "2024 wineriched" "2025 ncryptshim" "2025 rvtfix" "2025 wineriched" "2026 ncryptshim" "2026 rvtfix" "2026 wineriched" "2027 ncryptshim" "2027 rvtfix" "2027 wineriched" "2024 rvt"; do
+  for yc in "2020 ncryptshim" "2020 rvtfix" "2020 wineriched" "2021 ncryptshim" "2021 rvtfix" "2021 wineriched" "2023 ncryptshim" "2023 rvtfix" "2023 wineriched" "2024 ncryptshim" "2024 rvtfix" "2024 wineriched" "2025 ncryptshim" "2025 rvtfix" "2025 wineriched" "2026 ncryptshim" "2026 rvtfix" "2026 wineriched" "2027 ncryptshim" "2027 rvtfix" "2027 wineriched" "2024 rvt"; do
     y="${yc% *}"; st="${yc#* }"; prep; cat > "$R/scripts/run-steps.sh" <<EOF
 #!/bin/bash
 echo "run-steps \$*" >> "$T/calls"
@@ -234,13 +234,12 @@ EOF
   if [ "$(grep -c -- "--remove" "$T/calls")" = 1 ] && [ -e "$BOTTLES/rvt2027-t/revit-macos/not-ready" ]; then
     ok "KILL after the bottle: the launchers were already removed, not ready"
   else fail "KILL after the bottle: the launchers were already removed, not ready" "$(cat "$T/calls" "$T/out")"; fi
-  # 2020 and 2023-2027 need no msls31.dll; 2021 does
+  # no year needs msls31.dll
   prep; rm "$R/installers/redist/win7sp1/x64/msls31.dll"
-  for y in 2020 2023 2024 2025 2026 2027; do inst "$y" "rvt$y-t"; ! grep -qF "msls31.dll missing" <<<"$OUT" && ok "$y installs without msls31.dll" || fail "$y installs without msls31.dll" "$OUT"; done
-  inst 2021 rvt2021-t; [ "$RC" = 1 ] && grep -qF "msls31.dll missing" <<<"$OUT" && ! grep -q "^run-steps 2021" "$T/calls" && [ "$(grep -c "^ *✗ " <<<"$OUT")" = 1 ] && ok "2021 asks for msls31.dll" || fail "2021 asks for msls31.dll" "$OUT"
-  # 2023, 2024 and 2026 with no SP1 cache at all end well: the runner ran, launchers made, the bottle ready; the RichEdit
-  # download never
-  for y in 2023 2024 2026; do
+  for y in 2020 2021 2023 2024 2025 2026 2027; do inst "$y" "rvt$y-t"; ! grep -qF "msls31.dll missing" <<<"$OUT" && ok "$y installs without msls31.dll" || fail "$y installs without msls31.dll" "$OUT"; done
+  # 2021, 2023, 2024 and 2026 with no SP1 cache at all end well: the runner ran, launchers made, the bottle ready; the
+  # RichEdit download never
+  for y in 2021 2023 2024 2026; do
   prep; rm -rf "$R/installers/redist/win7sp1"
   printf '#!/bin/bash\necho "get-win7-richedit $*" >> "%s/calls"; exit 1\n' "$T" > "$R/scripts/get-win7-richedit.sh"
   cat > "$R/scripts/run-steps.sh" <<EOF

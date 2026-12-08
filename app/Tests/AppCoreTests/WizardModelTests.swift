@@ -58,7 +58,8 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         #expect(w.wizard.firstOpen == .installer); #expect(w.wizard.state(.check) == .waiting); #expect(w.wizard.state(.install) == .waiting)
     }
 
-    static let needed = #"{"2020":false,"2021":true,"2023":false,"2024":false,"2025":false,"2026":false,"2027":false}"#
+    static let needed = #"{"2020":false,"2021":false,"2023":false,"2024":false,"2025":false,"2026":false,"2027":false}"#
+    static let neededBefore = #"{"2020":false,"2021":true,"2023":false,"2024":false,"2025":false,"2026":false,"2027":false}"#   // an engine from before 2021 moved
 
     func pick(_ w: WizardHarness, _ year: Int) async {
         let p = "/tmp/Revit \(year)"
@@ -68,7 +69,7 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         await w.wizard.chooseInstaller(URL(fileURLWithPath: p))
     }
 
-    @Test(arguments: [2020, 2023, 2024, 2025, 2026, 2027]) func aWineTextYearNeedsNoMsls31(_ year: Int) async {
+    @Test(arguments: [2020, 2021, 2023, 2024, 2025, 2026, 2027]) func aWineTextYearNeedsNoMsls31(_ year: Int) async {
         let w = WizardHarness()
         await w.status(wizardStatus(msls31: false, needed: Self.needed))
         await pick(w, year)
@@ -79,9 +80,9 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         #expect(await w.h.fake.started.last?.contains(String(year)) == true)
     }
 
-    @Test func year2021WaitsForMsls31() async {
+    @Test func anOlderEngineMakes2021WaitForMsls31() async {
         let w = WizardHarness()
-        await w.status(wizardStatus(msls31: false, needed: Self.needed))
+        await w.status(wizardStatus(msls31: false, needed: Self.neededBefore))
         await pick(w, 2021)
         #expect(w.wizard.asksMsls31); #expect(!w.wizard.passed(.installer))
         #expect(w.wizard.firstOpen == .msls31); #expect(w.wizard.state(.check) == .waiting)
@@ -98,7 +99,7 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
 
     @Test func switchingYearsFollowsTheFile() async {
         let w = WizardHarness()
-        await w.status(wizardStatus(msls31: false, needed: Self.needed))
+        await w.status(wizardStatus(msls31: false, needed: Self.neededBefore))
         await pick(w, 2023); #expect(!w.wizard.asksMsls31); #expect(w.wizard.passed(.installer))
         await pick(w, 2021); #expect(w.wizard.asksMsls31); #expect(!w.wizard.passed(.installer))
         await pick(w, 2020); #expect(!w.wizard.asksMsls31); #expect(w.wizard.passed(.installer))
