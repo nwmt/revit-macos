@@ -1,11 +1,11 @@
-// The Add Revit sheet (first run too): This Mac, the tools (Rosetta, CrossOver), the installer folder (then msls31.dll,
-// for a year that needs it), the check, the install. Every row reads the engine's status or answer; a check counts only for the inputs it checked
+// The Add Revit sheet (first run too): This Mac, the tools (Rosetta, CrossOver), the installer folder, the check, the
+// install. Every row reads the engine's status or answer; a check counts only for the inputs it checked
 // (year, folder, bottle name, source choice), and install needs a passed check of the current inputs. One showing of
 // the sheet is one session: reset() starts the next, and an answer that comes after it changes nothing.
 import Foundation
 import Observation
 
-public enum WizardRow: CaseIterable, Sendable { case rosetta, crossover, installer, msls31, check, install }
+public enum WizardRow: CaseIterable, Sendable { case rosetta, crossover, installer, check, install }
 
 public enum RowState: Equatable, Sendable { case done(String), warning(String), open, waiting, working, failed(String) }
 
@@ -55,7 +55,7 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
         switch step {
         case .mac: return macChecks != nil || macError != nil
         case .tools: return ok(.rosetta) && ok(.crossover)
-        case .installer: return ok(.installer) && (!asksMsls31 || ok(.msls31))
+        case .installer: return ok(.installer)
         case .check: return ok(.check)
         case .install: return installCtx != nil
         }
@@ -87,8 +87,6 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
             guard let c = s?.crossover, c.found else { return .open }
             return c.supported ? .done(String(localized: "CrossOver \(c.version)"))
                 : .warning(String(localized: "CrossOver \(c.version): this app is tested with CrossOver 26"))
-        case .msls31:
-            return s?.msls31 == true ? .done(String(localized: "msls31.dll is in place")) : .open
         case .installer:
             guard let i = installer else { return .open }
             return .done(i.info.complete ? String(localized: "Revit \(String(i.year)): all files here")
@@ -104,16 +102,9 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
     /// The first row shown that is open or failed; a warning counts as done.
     public var firstOpen: WizardRow? {
         WizardRow.allCases.first { r in
-            guard r != .msls31 || asksMsls31 else { return false }
             switch state(r) { case .open, .failed: return true; default: return false }
         }
     }
-
-    /// Whether the install of this year asks for msls31.dll; an engine that does not say: yes, as before.
-    public func needsMsls31(year: Int) -> Bool { app.status?.msls31Needed?[String(year)] ?? true }
-    /// The msls31.dll row is shown: an installer is chosen and its year needs the file.
-    public var asksMsls31: Bool { installer.map { needsMsls31(year: $0.year) } ?? false }
-    private var msls31Ready: Bool { !asksMsls31 || app.status?.msls31 == true }
 
     public var busyText: String? { app.busyText }
     public var checkWarnings: [String] { currentOutcome()?.warnings ?? [] }
@@ -127,7 +118,7 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
     }
 
     private func checkState() -> RowState {
-        guard installer != nil, nameOK, msls31Ready else { return .waiting }
+        guard installer != nil, nameOK else { return .waiting }
         if let ctx = checkCtx, checkKey == currentKey, let w = app.watched, w.ctx == ctx, w.phase == .running || w.phase == .finishing {
             return .working
         }
@@ -183,18 +174,6 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
         await app.refresh()
     }
 
-    public func importMsls31(_ file: URL) async {
-        guard !working.contains(.msls31) else { return }
-        let my = session
-        errors[.msls31] = nil
-        working.insert(.msls31); defer { working.remove(.msls31) }
-        let out = await app.query(["import", "msls31", file.path])
-        guard my == session else { return }
-        guard let out else { errors[.msls31] = app.engineError ?? ""; return }
-        guard out.exitCode == 0 else { errors[.msls31] = Self.trimmed(out.stderr); return }
-        await app.refresh()
-    }
-
     public func chooseInstaller(_ folder: URL) async {
         guard !working.contains(.installer) else { return }   // one choice at a time: its link-installer may still run
         let my = session
@@ -234,7 +213,7 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
     }
 
     public func runCheck() async {
-        guard let i = installer, nameOK, msls31Ready, let key = currentKey else { return }
+        guard let i = installer, nameOK, let key = currentKey else { return }
         let my = session
         forgetCheck()
         checkKey = key
@@ -263,13 +242,13 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
     public func reset() {
         session += 1
         installer = nil; source = nil; crossoverNote = nil; errors = [:]
-        working = working.intersection(Self.tools)   // Rosetta, CrossOver, msls31.dll: still installing, shown so, not started twice
+        working = working.intersection(Self.tools)   // Rosetta, CrossOver: still installing, shown so, not started twice
         macChecks = nil; macError = nil; installCtx = nil; viewing = nil
         bottleName = ""
         forgetCheck()
     }
 
-    static let tools: Set<WizardRow> = [.rosetta, .crossover, .msls31]
+    static let tools: Set<WizardRow> = [.rosetta, .crossover]
 
     private func act(_ row: WizardRow, _ f: () async throws -> Void) async {
         guard !working.contains(row) else { return }   // one at a time, across showings of the sheet too

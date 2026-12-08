@@ -102,7 +102,7 @@ reset; in_repo '. "$ROOT/scripts/lib/wine.sh"; for f in "$ROOT"/scripts/steps/*.
 check "doctor's table covers every step function, and only those (and the gone text steps old bottles have)" eval '[ "$(sed -n 1p <<<"$OUT")" = "$(sed -n 2p <<<"$OUT")" ] && [ -n "$(sed -n 1p <<<"$OUT")" ]'
 reset; in_repo 'load_profile 2020; profile_json; load_profile 2027; profile_json'
 check "profile_json: one JSON object per profile, with its lists" eval '/usr/bin/perl -MJSON::PP -ne '"'"'my $j = decode_json($_);
-  exit 1 unless ref $j->{STEPS} eq "ARRAY" && ref $j->{PKGS} eq "ARRAY" && ref $j->{RICHEDIT} eq "ARRAY"; print "$j->{YEAR} ",
+  exit 1 unless ref $j->{STEPS} eq "ARRAY" && ref $j->{PKGS} eq "ARRAY"; print "$j->{YEAR} ",
   scalar @{$j->{STEPS}}, " $j->{STEPS}[0] ", scalar @{$j->{PKGS}}, " $j->{DOTNET} [$j->{ENSCAPE}] $j->{RVTFIX_ENV}[0]\n"'"'"' <<<"$OUT" |
   tr "\n" "|" | grep -qxF "2020 24 netfx 0 netfx47 [3] RVTFIX_CEF_ARGS=|2027 29 vc 33 net10 [4] |"'
 reset; mkdir -p "$T/real"; ln -s "$T/real" "$T/link"; ln -s "$T/nowhere" "$T/dangling"
@@ -110,15 +110,15 @@ in_repo 'for p in "$HOME/not/there/yet" "'"$T"'/link/sub" "'"$T"'/dangling"; do 
 check "free_gb and volume_id: a number for a path that is not there, a link, a link to nothing" \
   eval '[ "$(grep -cE "^[0-9]+$" <<<"$OUT")" = 6 ] && [ "$(sed -n 2p <<<"$OUT")" = "$(stat -f %d "$T")" ]'
 reset; in_repo 'load_profile 2020 && echo "${#STEPS[@]} ${STEPS[0]} ${STEPS[23]}"'; expect "the 2020 profile has its 24 steps" 0 "24 netfx gdrive"
-reset; in_repo 'for y in "${REVIT_SUPPORTED[@]}"; do load_profile $y; in_list richedit "${STEPS[@]}" || in_list tlbpin "${STEPS[@]}" || echo "$y ${#RICHEDIT[@]} $CRITICAL_EXTRA"; done'
+reset; in_repo 'for y in "${REVIT_SUPPORTED[@]}"; do load_profile $y; in_list richedit "${STEPS[@]}" || in_list tlbpin "${STEPS[@]}" || echo "$y $CRITICAL_EXTRA"; done'
 expect "every year: no richedit or tlbpin, ncryptshim rvtfix wineriched critical" 0 ""
-check "every year: no richedit or tlbpin, ncryptshim rvtfix wineriched critical (each year)" test "$OUT" = "2020 0 ncryptshim rvtfix wineriched
-2021 0 ncryptshim rvtfix wineriched
-2023 0 ncryptshim rvtfix wineriched
-2024 0 ncryptshim rvtfix wineriched
-2025 0 ncryptshim rvtfix wineriched
-2026 0 ncryptshim rvtfix wineriched
-2027 0 ncryptshim rvtfix wineriched"
+check "every year: no richedit or tlbpin, ncryptshim rvtfix wineriched critical (each year)" test "$OUT" = "2020 ncryptshim rvtfix wineriched
+2021 ncryptshim rvtfix wineriched
+2023 ncryptshim rvtfix wineriched
+2024 ncryptshim rvtfix wineriched
+2025 ncryptshim rvtfix wineriched
+2026 ncryptshim rvtfix wineriched
+2027 ncryptshim rvtfix wineriched"
 reset; in_repo 'load_profile 2021; echo "${STEPS[*]}"'
 check "the 2021 profile: rvtfix right before wineriched, then dynamo wpfsw samples" test "$OUT" = "netfx vc fonts licensing svcshim adsso rvt pkgs register ncryptshim ssoenv wbemshim d3d9dxvk warpshim gdoff rvtfix wineriched dynamo wpfsw samples gdrive"
 reset; in_repo 'load_profile 2023; echo "${STEPS[*]}"'

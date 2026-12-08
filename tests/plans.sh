@@ -47,9 +47,9 @@ for y in 2020 2021 2023 2024 2025 2026 2027; do
 done
 
 # ---- install.sh, run for real with stub actions ----
-prep() { # preflight passes: fake CrossOver and tools, an unpacked installer, msls31.dll; every action is a stub
+prep() { # preflight passes: fake CrossOver and tools, an unpacked installer; every action is a stub
     reset; mkdir -p "$CXF/bin" "$T/bin" "$R/installers/extracted/revit2024" "$R/installers/extracted/revit2020" \
-      "$R/installers/extracted/revit2027" "$R/installers/extracted/revit2026" "$R/installers/extracted/revit2025" "$R/installers/extracted/revit2023" "$R/installers/extracted/revit2021" "$R/installers/redist/win7sp1/x64"
+      "$R/installers/extracted/revit2027" "$R/installers/extracted/revit2026" "$R/installers/extracted/revit2025" "$R/installers/extracted/revit2023" "$R/installers/extracted/revit2021"
     echo '<Setup/>' > "$R/installers/extracted/revit2020/setup.xml"; echo '<Setup/>' > "$R/installers/extracted/revit2027/setup.xml"
     echo '<Setup/>' > "$R/installers/extracted/revit2026/setup.xml"; echo '<Setup/>' > "$R/installers/extracted/revit2025/setup.xml"
     echo '<Setup/>' > "$R/installers/extracted/revit2023/setup.xml"; echo '<Setup/>' > "$R/installers/extracted/revit2021/setup.xml"
@@ -58,7 +58,7 @@ prep() { # preflight passes: fake CrossOver and tools, an unpacked installer, ms
       -e 's|/usr/bin/arch -x86_64 /usr/bin/true|true|' "$R/install.sh"
     printf '#!/bin/bash\nexit 0\n' > "$CXF/bin/cxbottle"; chmod +x "$CXF/bin/cxbottle"
     local t; for t in 7zz winetricks cabextract; do printf '#!/bin/bash\nexit 0\n' > "$T/bin/$t"; chmod +x "$T/bin/$t"; done
-    echo '<Setup/>' > "$R/installers/extracted/revit2024/setup.xml"; touch "$R/installers/redist/win7sp1/x64/msls31.dll"
+    echo '<Setup/>' > "$R/installers/extracted/revit2024/setup.xml"
     local s; for s in get-shims get-redist unpack-revit make-apps; do printf '#!/bin/bash\necho "%s $*" >> "%s/calls"\n' "$s" "$T" > "$R/scripts/$s.sh"; done
     cat > "$R/scripts/new-bottle.sh" <<EOF
 #!/bin/bash
@@ -235,11 +235,11 @@ EOF
     ok "KILL after the bottle: the launchers were already removed, not ready"
   else fail "KILL after the bottle: the launchers were already removed, not ready" "$(cat "$T/calls" "$T/out")"; fi
   # no year needs msls31.dll
-  prep; rm "$R/installers/redist/win7sp1/x64/msls31.dll"
+  prep
   for y in 2020 2021 2023 2024 2025 2026 2027; do inst "$y" "rvt$y-t"; ! grep -qF "msls31.dll missing" <<<"$OUT" && ok "$y installs without msls31.dll" || fail "$y installs without msls31.dll" "$OUT"; done
-  # 2021, 2023, 2024 and 2026 with no SP1 cache at all end well: the runner ran, launchers made, the bottle ready
+  # 2021, 2023, 2024 and 2026 end well: the runner ran, launchers made, the bottle ready
   for y in 2021 2023 2024 2026; do
-  prep; rm -rf "$R/installers/redist/win7sp1"
+  prep
   cat > "$R/scripts/run-steps.sh" <<EOF
 #!/bin/bash
 echo "run-steps \$*" >> "$T/calls"
@@ -247,13 +247,13 @@ mkdir -p "$BOTTLES/\$2/drive_c/Program Files/Autodesk/Revit \$1"; touch "$BOTTLE
 EOF
   chmod +x "$R/scripts/run-steps.sh"; inst $y rvt$y-t
   if [ "$RC" = 0 ] && grep -q "^run-steps $y rvt$y-t" "$T/calls" && grep -qx "make-apps $y rvt$y-t" "$T/calls" \
-    && [ ! -e "$BOTTLES/rvt$y-t/revit-macos/not-ready" ]; then ok "$y installs with no SP1 cache: apps made, ready"
-  else fail "$y installs with no SP1 cache: apps made, ready" "rc=$RC
+    && [ ! -e "$BOTTLES/rvt$y-t/revit-macos/not-ready" ]; then ok "$y installs: apps made, ready"
+  else fail "$y installs: apps made, ready" "rc=$RC
 $(cat "$T/calls")
 $OUT"; fi
   done
-  prep; mkdir -p "$T/data/installers/extracted/revit2024" "$T/data/installers/redist/win7sp1/x64"
-  echo '<Setup/>' > "$T/data/installers/extracted/revit2024/setup.xml"; touch "$T/data/installers/redist/win7sp1/x64/msls31.dll"
+  prep; mkdir -p "$T/data/installers/extracted/revit2024"
+  echo '<Setup/>' > "$T/data/installers/extracted/revit2024/setup.xml"
   rm -rf "$R/installers"; chmod -R a-w "$R"
   OUT="$(cd / && "${INST_ENV[@]}" REVIT_DATA="$T/data" /bin/bash "$R/install.sh" 2024 rvt2024-t 2>&1)"; RC=$?
   chmod -R u+w "$R"

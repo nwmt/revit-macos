@@ -109,8 +109,6 @@ else
   fi
 fi
 export REVIT_SOURCE_LIST="$SL" REVIT_UNPACK_AGAIN="$UNPACK_AGAIN" REVIT_FOR_BOTTLE="$BOTTLE"
-! msls31_needed || [ -f "$DATA/installers/redist/win7sp1/x64/msls31.dll" ] || need "installers/redist/win7sp1/x64/msls31.dll missing" \
-  "copy C:\\Windows\\System32\\msls31.dll from a licensed Windows 7/10 x64 PC, see installers/README.md"
 INSTALLED=0
 if [ -d "$B" ] && [ "${CX_RECREATE:-0}" != 1 ]; then
   if [ "${INSTALL_DRYRUN:-0}" = 1 ] && [ -f "$(revit_dir_unix "$B" "$YEAR")/Revit.exe" ]; then   # ./revit check

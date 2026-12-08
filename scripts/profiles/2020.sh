@@ -12,7 +12,6 @@ STEPS=(netfx vc fonts licensing svcshim adsso rcl rvt ret materials register ncr
 PKGS=""
 REVITINI=()
 THEME=0
-RICHEDIT=()                        # text on Wine's own RichEdit (rvtfix fix 18): no Microsoft files, no msls31.dll
 CRITICAL_EXTRA="ncryptshim rvtfix wineriched"   # without them text crashes Revit: a failure stops the install
 RVTFIX_ENV=(RVTFIX_CEF_ARGS=)      # rvtfix's CefSharp flag is off: never tried on 2020's CefSharp panels
 DYNAMO=2.3

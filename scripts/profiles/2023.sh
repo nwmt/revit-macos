@@ -13,7 +13,6 @@ STEPS=(vc fonts netfx licensing svcshim adsso rvt pkgs register ncryptshim ssoen
 PKGS="RCLC|RCLCRVT|RVTCPSTLCON|REX Framework|REX Revit|RSA CommonData|RSA COM|RSA Interop|RSA RoReinf|CM2023|CMILB2023|PrismBaseImageLibrary2023|PrismLowImageLibrary2023|PrismMediumImageLibrary2023|UNITSCHEMAS|RCLEENU|RET|GenerativeDesign"
 REVITINI=()
 THEME=0
-RICHEDIT=()                        # text on Wine's own RichEdit (rvtfix fix 18): no Microsoft files, no msls31.dll
 CRITICAL_EXTRA="ncryptshim rvtfix wineriched"   # without them text crashes Revit: a failure stops the install
 RVTFIX_ENV=()
 DYNAMO=2.13

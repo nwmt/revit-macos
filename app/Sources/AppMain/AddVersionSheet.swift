@@ -9,7 +9,6 @@ struct AddVersionSheet: View {
     @Bindable var wizard: WizardModel
     let app: AppModel
     let env: AppEnvironment
-    @State private var pickFile = false
     @State private var pickFolder = false
     @State private var installError: String?
 
@@ -20,9 +19,6 @@ struct AddVersionSheet: View {
         .frame(width: 860, height: 500)   // the main window is at least 560 high: the sheet fits with its buttons
         .task { if wizard.macChecks == nil && wizard.macError == nil { await wizard.loadMac() } }
         .onDisappear { wizard.reset() }   // Hide, Done, Cancel, Esc: the next showing starts clean; a run goes on
-        .fileImporter(isPresented: $pickFile, allowedContentTypes: [.item]) { r in
-            if case .success(let u) = r { Task { await wizard.importMsls31(u) } }
-        }
         .fileImporter(isPresented: $pickFolder, allowedContentTypes: [.folder]) { r in
             if case .success(let u) = r { Task { await wizard.chooseInstaller(u) } }
         }
@@ -96,7 +92,6 @@ struct AddVersionSheet: View {
         case .installer:
             heading(String(localized: "Revit installer"), String(localized: "The folder with your Revit installer from your Autodesk Account. It is only read."))
             rowView(.installer)
-            if wizard.asksMsls31 { rowView(.msls31) }   // only the years whose install needs it
         case .check:
             heading(String(localized: "Check"), String(localized: "What the install needs, checked first. Nothing changes."))
             rowView(.check)
@@ -171,11 +166,6 @@ struct AddVersionSheet: View {
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Button("Install CrossOver…") { Task { await wizard.installCrossOver() } }.disabled(s == .working)
             if let n = wizard.crossoverNote { Text(n).font(.callout) }
-        case .msls31:
-            Text("Copy C:\\Windows\\System32\\msls31.dll from a licensed Windows 7/10 x64 PC, then drop it here.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            dropZone(String(localized: "Drop msls31.dll here")) { u in Task { await wizard.importMsls31(u) } }
-            Button("Choose file…") { pickFile = true }
         case .installer:
             if wizard.installer == nil {
                 dropZone(String(localized: "Drop the installer folder here")) { u in Task { await wizard.chooseInstaller(u) } }
@@ -230,7 +220,6 @@ struct AddVersionSheet: View {
         switch r {
         case .rosetta: String(localized: "Rosetta")
         case .crossover: String(localized: "CrossOver")
-        case .msls31: String(localized: "msls31.dll")
         case .installer: String(localized: "Revit installer")
         case .check: String(localized: "Check")
         case .install: String(localized: "Install")

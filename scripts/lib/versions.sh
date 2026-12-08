@@ -21,13 +21,11 @@ CX_TESTED=26.3.0.39832   # the CrossOver build the status words were earned on (
 
 load_profile() { # $1 = year: sets YEAR and the profile variables (scripts/profiles/<year>.sh); 1 = no such profile
   STATUS=""; TESTED=""; GAPS=""; INSTALLER=""; DOTNET=""; PRODKEY=""; SIGNIN=""; LICENSING_OK=""; STEPS=(); PKGS=""; REVITINI=(); THEME=0
-  RICHEDIT=(); RVTFIX_ENV=(); DYNAMO=""; ADDIN_STEPS=(); ADDIN_WPF_SW=0; LOOKUP=""; PYREVIT=""; PYREVIT_ATTACH=""; ENSCAPE=""
+  RVTFIX_ENV=(); DYNAMO=""; ADDIN_STEPS=(); ADDIN_WPF_SW=0; LOOKUP=""; PYREVIT=""; PYREVIT_ATTACH=""; ENSCAPE=""
   EXTRAS=(); UI_LANGS=""; CRITICAL_EXTRA=""
   revit_supported "$1" || return 1
   . "$ROOT/scripts/profiles/$1.sh"; YEAR="$1"
 }
-
-msls31_needed() { in_list msls31 ${RICHEDIT[@]+"${RICHEDIT[@]}"}; }   # after load_profile: the year needs the user's msls31.dll
 
 revit_dir_unix() { echo "$1/drive_c/Program Files/Autodesk/Revit $2"; }   # $1 = bottle path, $2 = year
 revit_input()     { echo "$DATA/installers/revit$1"; }   # what the install reads: a folder, or a link to the user's

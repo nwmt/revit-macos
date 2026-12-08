@@ -350,7 +350,6 @@ class Install(Base):
         for t in ("winetricks", "cabextract"):
             self.put(f"bin/{t}", "#!/bin/bash\nexit 0\n"); os.chmod(os.path.join(self.bin, t), 0o755)
         self.put("cx/bin/cxbottle", "#!/bin/bash\nexit 0\n"); os.chmod(self.p("cx/bin/cxbottle"), 0o755)
-        self.put("repo/installers/redist/win7sp1/x64/msls31.dll", "")
         self.rec = rec = ('#!/bin/bash\nb="$(/usr/bin/perl -MJSON::PP -0 -ne \'print decode_json($_)->{revit_build_expected} // "null"\' '
                           '"$REVIT_SOURCE_LIST")"\necho "$(basename "$0") RUNLOG_BUILD=$RUNLOG_BUILD list=$b" >> "%s"\n') % self.p("calls")
         for s in ("get-shims", "get-revit", "get-redist", "unpack-revit", "make-apps"):

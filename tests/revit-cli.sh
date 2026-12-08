@@ -890,7 +890,7 @@ check "import: no shell error" eval '! grep -q "command not found" <<<"$OUT"'
 reset; run "" check 0000 --events "$T/ev"
 check "events: a year like 0000 still gives valid JSON" eval 'test -s "$T/ev/events.ndjson" && valid_ndjson "$T/ev/events.ndjson"'
 
-# ---- what the app needs (msls31, CrossOver support, ready add-ins, import msls31, reasons, dry runs) ----
+# ---- what the app needs (msls31 for older apps, CrossOver support, ready add-ins, reasons, dry runs) ----
 jq_() { /usr/bin/perl -MJSON::PP -e 'local $/; my $d = JSON::PP->new->decode(<STDIN>); '"$1" <<<"$OUT"; }   # $1 = perl code on $d
 run_data() { # like run, with REVIT_DATA=$1 (run's clean environment drops a REVIT_DATA set in front of it)
   local d="$1"; shift; : > "$CALLS"
@@ -909,9 +909,8 @@ for a in "status --json" "addins list 2027 --json"; do
   run_data "$T/data" $a; expect "$a with an MCP install, data outside the repo" 0 ""
 done
 fake_wine; run_data "$T/data" doctor 2027; check "doctor with an MCP install, data outside the repo: it runs" eval 'grep -q "rvt2027-a" <<<"$OUT"'
-reset; run "" status --json; check "status --json: msls31 false, then true once the file is there (1)" grep -qE '"rosetta":(true|false),"msls31":false,' <<<"$OUT"
-mkdir -p "$R/installers/redist/win7sp1/x64"; touch "$R/installers/redist/win7sp1/x64/msls31.dll"; run "" status --json
-check "status --json: msls31 false, then true once the file is there (2)" grep -qF '"msls31":true,' <<<"$OUT"
+reset; mkdir -p "$R/installers/redist/win7sp1/x64"; touch "$R/installers/redist/win7sp1/x64/msls31.dll"; run "" status --json
+check "status --json: msls31 false for an older app, even with an old msls31.dll there" grep -qE '"rosetta":(true|false),"msls31":false,' <<<"$OUT"
 check "status --json: no year needs msls31.dll" grep -qF '"msls31_needed":{"2020":false,"2021":false,"2023":false,"2024":false,"2025":false,"2026":false,"2027":false},' <<<"$OUT"
 reset; bottle rvt2024-a 2024 2024; bottle rvt2024-b 2024 2024; mkdir -p "$BOTTLES/rvt2024-b/revit-macos"; : > "$BOTTLES/rvt2024-b/revit-macos/not-ready"
 run "" status --json
@@ -943,33 +942,7 @@ check "addins list --json: older entries have an empty notice" test "$(jq_ 'for 
 reset; run "" addins list 2025 --json; check "addins list --json: no MCP Server before 2027" eval '! grep -q revitmcp <<<"$(jq_ '"'"'for (@$d) { print $_->{id}, "\n" if $_->{available} }'"'"')"'
 reset; run "" addins list 2025 --json; check "addins list --json: pyrevit is ready (auto)" test "$(ready_of pyrevit)" = true
 check "addins list --json: pdfprinter ready follows tool_ok" eval '[ "$(ready_of pdfprinter)" = "$(jq_ '"'"'for (@$d) { print $_->{tool_ok} ? "true" : "false" if $_->{id} eq "pdfprinter" }'"'"')" ]'
-pe_fixture() { # <file> <machine> <characteristics> <magic> [length]: a PE header (MZ, e_lfanew 0x40, PE, 1 section,
-  # SizeOfOptionalHeader 0xF0), then zeros to length (default 0x200; the declared header ends at 0x170), cut to length
-  /usr/bin/perl -e 'my ($f, $m, $c, $g, $len) = @ARGV; $len = hex($len // "0x200");
-    my $d = "MZ" . ("\0" x 58) . pack("V", 0x40) . "PE\0\0" . pack("vvVVVvv", hex $m, 1, 0, 0, 0, 0xF0, hex $c) . pack("v", hex $g);
-    $d .= "\0" x ($len - length $d) if $len > length $d; $d = substr($d, 0, $len);
-    open(my $o, ">", $f) or die; binmode $o; print $o $d; close $o' "$@"
-}
-MS="installers/redist/win7sp1/x64"
-reset; pe_fixture "$T/good.dll" 0x8664 0x2022 0x20b; run_data "$T/data" import msls31 "$T/good.dll"
-expect "import msls31: a PE32+ x64 DLL is copied into a data folder that does not exist yet" 0 "msls31.dll is ready."
-check "import msls31: the same bytes at their place, no .new left" eval 'cmp -s "$T/good.dll" "$T/data/$MS/msls31.dll" && [ ! -e "$T/data/$MS/msls31.dll.new" ]'
-for c in "x64 EXE:0x8664 0x0022 0x20b" "PE32 DLL:0x014c 0x2102 0x10b" "cut inside the PE header:0x8664 0x2022 0x20b 0x44" \
-  "cut after the magic:0x8664 0x2022 0x20b 0x5a" "cut inside the optional header:0x8664 0x2022 0x20b 0x100" \
-  "cut inside the section table:0x8664 0x2022 0x20b 0x160" "text file:"; do
-  reset; if [ -n "${c#*:}" ]; then pe_fixture "$T/bad.dll" ${c#*:}; else echo "not a dll" > "$T/bad.dll"; fi
-  run_data "$T/data" import msls31 "$T/bad.dll"
-  expect "import msls31 refuses: ${c%%:*}" 1 "This is not the 64-bit msls31.dll."
-  check "import msls31 refuses: ${c%%:*}: nothing written, no folder made" test ! -e "$T/data"
-done
-reset; pe_fixture "$T/good.dll" 0x8664 0x2022 0x20b; mkdir -p "$T/data/$MS"; chmod 555 "$T/data/$MS"
-run_data "$T/data" import msls31 "$T/good.dll"; chmod 755 "$T/data/$MS"
-expect "import msls31: a copy that fails says so" 1 "Could not copy"
-check "import msls31: a failed copy is not ready" eval '! grep -q "is ready" <<<"$OUT"'
-reset; pe_fixture "$T/good.dll" 0x8664 0x2022 0x20b; fake_lock "install.sh 2025 rvt2025-a"; run_data "$T/data" import msls31 "$T/good.dll"
-expect "import msls31: busy" 1 "Another task is running"
-reset; run "" import frob "$T/x"; expect "import: unknown kind" 1 "Unknown file: frob. Files: msls31"
-reset; run "" import msls31 "$T/nothing.dll"; expect "import msls31: a missing file" 1 "No such file"
+reset; run "" import msls31 "$T/x.dll"; expect "import: the command is gone" 1 "Unknown command: import"
 reset; run "" check 2025 --reextract; check "check passes the source flags (--reextract)" called "REEXTRACT=1"
 reset; run "" check 2025 --reuse-extracted; check "check passes the source flags (--reuse-extracted)" called "REUSE=1 "
 reset; printf '#!/bin/bash\nprintf "result=failed\\nfailed_action=revit\\nreason=download\\nlog_dir=/l\\n" > "$REVIT_RUN_CTX/result"; exit 1\n' > "$R/install.sh"

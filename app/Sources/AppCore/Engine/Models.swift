@@ -15,26 +15,23 @@ extension JSONDecoder {
 public struct EngineStatus: Decodable, Equatable, Sendable {
     public let crossover: CrossOver
     public let rosetta: Bool
-    public let msls31: Bool
     public let busy: Busy
     public let app: AppInfo?               // only inside the app's bundle
     public let bottles: [Bottle]
     public let restorePoints: [RestorePoint]   // of bottles that are gone too; [] from an older engine
     public let restoreLeftovers: [String]  // bottle names with files of a restore point cut short; [] from an older engine
     public let shimsNow: String?           // the shims a rebuild would take
-    public let msls31Needed: [String: Bool]?   // by year: whether its install asks for msls31.dll; nil from an older engine
 
-    enum CodingKeys: String, CodingKey { case crossover, rosetta, msls31, busy, app, bottles, restorePoints, restoreLeftovers, shimsNow, msls31Needed }
+    enum CodingKeys: String, CodingKey { case crossover, rosetta, busy, app, bottles, restorePoints, restoreLeftovers, shimsNow }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         crossover = try c.decode(CrossOver.self, forKey: .crossover); rosetta = try c.decode(Bool.self, forKey: .rosetta)
-        msls31 = try c.decode(Bool.self, forKey: .msls31); busy = try c.decode(Busy.self, forKey: .busy)
+        busy = try c.decode(Busy.self, forKey: .busy)
         app = try c.decodeIfPresent(AppInfo.self, forKey: .app); bottles = try c.decode([Bottle].self, forKey: .bottles)
         restorePoints = try c.decodeIfPresent([RestorePoint].self, forKey: .restorePoints) ?? []
         restoreLeftovers = try c.decodeIfPresent([String].self, forKey: .restoreLeftovers) ?? []
         shimsNow = try c.decodeIfPresent(String.self, forKey: .shimsNow)
-        msls31Needed = try c.decodeIfPresent([String: Bool].self, forKey: .msls31Needed)
     }
 
     public static func decode(_ data: Data) throws -> EngineStatus { try JSONDecoder.engine.decode(EngineStatus.self, from: data) }

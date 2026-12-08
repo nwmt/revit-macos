@@ -8,7 +8,7 @@ func data(_ s: String) -> Data { Data(s.utf8) }
 @Test func statusOfTheAppDecodes() throws {
     let s = try EngineStatus.decode(try Data(contentsOf: fixture("json/status-app.json")))
     #expect(s.crossover == CrossOver(found: true, path: "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver", version: "26.3.0", supported: true))
-    #expect(s.rosetta); #expect(s.msls31)
+    #expect(s.rosetta)
     #expect(s.busy.busy); #expect(s.busy.pidNumber == 4242); #expect(s.busy.pgidNumber == 4242); #expect(s.busy.runId == "app-20261017-101500-ab12")
     #expect(s.busy.pidStart == "Sat Oct 17 10:15:00 2026"); #expect(s.busy.ctx == "/tmp/data/logs/runs/app-20261017-101500-ab12")
     #expect(s.bottles.count == 1); #expect(s.bottles[0].yearNumber == 2025); #expect(s.bottles[0].addins == ["pyrevit"])
@@ -39,13 +39,12 @@ func data(_ s: String) -> Data { Data(s.utf8) }
     #expect(s.bottles[0].revitPids.isEmpty)   // an older engine: no revit_pids
 }
 
-@Test func msls31NeededAndReadyDecode() throws {
+@Test func readyDecodesAndTheOldMsls31FieldsAreIgnored() throws {
     let head = #"{"crossover":{"found":true,"path":"/x","version":"26.3.0","supported":true},"rosetta":true,"msls31":false,"busy":{"busy":false,"command":"","run_id":"","pid":"","pid_start":"","pgid":"","ctx":""},"#
     let s = try EngineStatus.decode(data(head + #""bottles":[{"name":"a","year":"2020","revit":true,"running":false,"addins":[],"ready":false},{"name":"b","year":"2024","revit":true,"running":false,"addins":[],"ready":true}],"msls31_needed":{"2020":false,"2021":true,"2023":false}}"#))
-    #expect(s.msls31Needed == ["2020": false, "2021": true, "2023": false])
     #expect(!s.bottles[0].ready); #expect(s.bottles[1].ready)
     let old = try EngineStatus.decode(data(head + #""bottles":[{"name":"a","year":"2020","revit":true,"running":false,"addins":[]}]}"#))
-    #expect(old.msls31Needed == nil); #expect(old.bottles[0].ready)   // an older engine: asks as before, every bottle ready
+    #expect(old.bottles[0].ready)   // an older engine: every bottle ready
 }
 
 @Test func anUnfinishedBottleHasNothingToStart() throws {

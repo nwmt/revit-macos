@@ -33,7 +33,6 @@ UI_LANGS="en-US ru-RU"              # the other 12 interface languages (770 MB) 
 REVITINI=(Language.Select=ENU Misc.DisableMyInsights=1 Misc.DisableProjectCreationInHome=1
   Misc.EnableParametersService=0)
 THEME=1
-RICHEDIT=()                        # text on Wine's own RichEdit (rvtfix fix 18): no Microsoft files, no msls31.dll
 CRITICAL_EXTRA="ncryptshim rvtfix wineriched"   # without them text crashes Revit: a failure stops the install
 RVTFIX_ENV=()
 DYNAMO=27.0                        # Dynamo 4.2 keeps its settings under DynamoRevit's version, 27.0

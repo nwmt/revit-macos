@@ -56,18 +56,15 @@ let repoEngine = URL(fileURLWithPath: #filePath).deletingLastPathComponent().del
 
     @Test func statusDecodesFromTheRealEngine() async throws {
         let s = try await status(try engine())
-        #expect(!s.crossover.found); #expect(!s.crossover.supported); #expect(!s.msls31)
+        #expect(!s.crossover.found); #expect(!s.crossover.supported)
         #expect(s.bottles.isEmpty); #expect(!s.busy.busy); #expect(s.app == nil)
     }
 
-    @Test func statusSeesABottleAndMsls31() async throws {
+    @Test func statusSeesABottle() async throws {
         makeBottle("rvt2025-a", year: 2025)
-        let ms = root.appending(path: "data/installers/redist/win7sp1/x64")
-        try FileManager.default.createDirectory(at: ms, withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: ms.appending(path: "msls31.dll").path, contents: Data("x".utf8))
         let s = try await status(try engine())
         #expect(s.bottles.map(\.name) == ["rvt2025-a"]); #expect(s.bottles.first?.year == "2025")
-        #expect(s.bottles.first?.revit == false); #expect(s.msls31)
+        #expect(s.bottles.first?.revit == false)
     }
 
     @Test func findInstallerDecodes() async throws {

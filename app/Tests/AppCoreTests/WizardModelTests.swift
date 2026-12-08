@@ -5,8 +5,8 @@ import Testing
 @testable import AppCore
 
 /// A status --json answer with the wizard's facts.
-func wizardStatus(rosetta: Bool = true, found: Bool = true, version: String = "26.3.0", supported: Bool = true, msls31: Bool = true,
-                  bottles: [String] = [], busy: Bool = false, needed: String? = nil) -> EngineOutput {
+func wizardStatus(rosetta: Bool = true, found: Bool = true, version: String = "26.3.0", supported: Bool = true,
+                  bottles: [String] = [], busy: Bool = false, msls31: Bool = false, needed: String? = nil) -> EngineOutput {
     let b = bottles.map { #"{"name":"\#($0)","year":"2025","revit":true,"running":false,"addins":[]}"# }.joined(separator: ",")
     let json = """
     {"crossover":{"found":\(found),"path":"/x","version":"\(version)","supported":\(supported)},"rosetta":\(rosetta),"msls31":\(msls31),\
@@ -46,10 +46,10 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         let w = WizardHarness()
         await w.status(wizardStatus(rosetta: false))
         #expect(w.wizard.firstOpen == .rosetta); #expect(w.wizard.state(.rosetta) == .open)
-        await w.status(wizardStatus(msls31: false))
-        #expect(w.wizard.firstOpen == .installer)   // msls31.dll is asked for after the installer, by its year
+        await w.status(wizardStatus())
+        #expect(w.wizard.firstOpen == .installer)
         if case .done = w.wizard.state(.crossover) {} else { Issue.record("crossover not done") }
-        await w.status(wizardStatus(version: "25.1.0", supported: false, msls31: false))
+        await w.status(wizardStatus(version: "25.1.0", supported: false))
         #expect(w.wizard.state(.crossover) == .warning("CrossOver 25.1.0: this app is tested with CrossOver 26"))
         #expect(w.wizard.firstOpen == .installer)
         await w.status(wizardStatus(found: false))
@@ -57,9 +57,6 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         await w.status(wizardStatus())
         #expect(w.wizard.firstOpen == .installer); #expect(w.wizard.state(.check) == .waiting); #expect(w.wizard.state(.install) == .waiting)
     }
-
-    static let needed = #"{"2020":false,"2021":false,"2023":false,"2024":false,"2025":false,"2026":false,"2027":false}"#
-    static let neededBefore = #"{"2020":false,"2021":true,"2023":false,"2024":false,"2025":false,"2026":false,"2027":false}"#   // an engine from before 2021 moved
 
     func pick(_ w: WizardHarness, _ year: Int) async {
         let p = "/tmp/Revit \(year)"
@@ -69,40 +66,21 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         await w.wizard.chooseInstaller(URL(fileURLWithPath: p))
     }
 
-    @Test(arguments: [2020, 2021, 2023, 2024, 2025, 2026, 2027]) func aWineTextYearNeedsNoMsls31(_ year: Int) async {
+    @Test(arguments: [2020, 2021, 2023, 2024, 2025, 2026, 2027]) func everyYearGoesFromTheInstallerToTheCheck(_ year: Int) async {
         let w = WizardHarness()
-        await w.status(wizardStatus(msls31: false, needed: Self.needed))
+        await w.status(wizardStatus())
         await pick(w, year)
-        #expect(!w.wizard.asksMsls31); #expect(w.wizard.passed(.installer))
-        #expect(w.wizard.firstOpen == .check)
+        #expect(w.wizard.passed(.installer)); #expect(w.wizard.firstOpen == .check)
         await w.wizard.runCheck()
         #expect(await w.h.fake.started.last?.contains("check") == true)
         #expect(await w.h.fake.started.last?.contains(String(year)) == true)
     }
 
-    @Test func anOlderEngineMakes2021WaitForMsls31() async {
+    @Test func anOlderEngineAskingForMsls31DoesNotStopTheCheck() async {
         let w = WizardHarness()
-        await w.status(wizardStatus(msls31: false, needed: Self.neededBefore))
+        await w.status(wizardStatus(needed: #"{"2020":true,"2021":true}"#))
         await pick(w, 2021)
-        #expect(w.wizard.asksMsls31); #expect(!w.wizard.passed(.installer))
-        #expect(w.wizard.firstOpen == .msls31); #expect(w.wizard.state(.check) == .waiting)
-        await w.wizard.runCheck()
-        #expect(await w.h.fake.started.isEmpty)   // no check without the file
-    }
-
-    @Test func anOlderEngineAsksMsls31For2020() async {
-        let w = WizardHarness()
-        await w.status(wizardStatus(msls31: false))
-        await pick(w, 2020)
-        #expect(w.wizard.asksMsls31); #expect(w.wizard.firstOpen == .msls31); #expect(!w.wizard.passed(.installer))
-    }
-
-    @Test func switchingYearsFollowsTheFile() async {
-        let w = WizardHarness()
-        await w.status(wizardStatus(msls31: false, needed: Self.neededBefore))
-        await pick(w, 2023); #expect(!w.wizard.asksMsls31); #expect(w.wizard.passed(.installer))
-        await pick(w, 2021); #expect(w.wizard.asksMsls31); #expect(!w.wizard.passed(.installer))
-        await pick(w, 2020); #expect(!w.wizard.asksMsls31); #expect(w.wizard.passed(.installer))
+        #expect(w.wizard.passed(.installer)); #expect(w.wizard.firstOpen == .check)
     }
 
     @Test func installRosettaCallsTheSystemAndRefreshes() async {
@@ -135,19 +113,6 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         await w.wizard.installCrossOver()
         #expect(w.system.opened == [URL(string: "https://www.codeweavers.com/crossover")!]); #expect(w.system.brewArgs.isEmpty)
         #expect(w.wizard.crossoverNote == "Install CrossOver, then come back here.")
-    }
-
-    @Test func importMsls31RunsImport() async {
-        let w = WizardHarness()
-        await w.status(wizardStatus(msls31: false))
-        await w.h.fake.set(query: ["import", "msls31", "/tmp/x/msls31.dll"], out("", exit: 1, err: "This is not the 64-bit msls31.dll.\n"))
-        await w.wizard.importMsls31(URL(fileURLWithPath: "/tmp/x/msls31.dll"))
-        #expect(await w.h.fake.calls.contains("run import msls31 /tmp/x/msls31.dll"))
-        #expect(w.wizard.state(.msls31) == .failed("This is not the 64-bit msls31.dll."))
-        await w.h.fake.set(query: ["import", "msls31", "/tmp/x/msls31.dll"], out("msls31.dll is ready.\n"))
-        await w.h.fake.setStatus([wizardStatus(msls31: true)])
-        await w.wizard.importMsls31(URL(fileURLWithPath: "/tmp/x/msls31.dll"))
-        if case .done = w.wizard.state(.msls31) {} else { Issue.record("not done") }
     }
 
     enum Pick: CaseIterable, Sendable { case noYear, mismatch, missing, linkRefused }
