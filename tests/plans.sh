@@ -42,8 +42,8 @@ for y in 2020 2021 2023 2024 2025 2026 2027; do
   (STATUS=""; TESTED=""; GAPS=""; . "$REPO/scripts/profiles/$y.sh"
    case "$STATUS" in works) w="Works" ;; mostly) w="Mostly works" ;; untested) w="Not tested" ;; *) exit 1 ;; esac
    row="$(grep -F "| [$y](versions/$y.md) |" "$REPO/README.md")"
-   sed -n 3p "$REPO/versions/$y.md" | grep -qF "$w** on $TESTED" && grep -qF "$w | $TESTED | $GAPS |" <<<"$row") \
-    && ok "profile $y fits its version page and the README" || fail "profile $y: STATUS, TESTED or GAPS differ from versions/$y.md or the README"
+   sed -n 3p "$REPO/versions/$y.md" | grep -qF "$w** on $TESTED" && grep -qF "$w | $TESTED |" <<<"$row") \
+    && ok "profile $y fits its version page and the README" || fail "profile $y: STATUS or TESTED differ from versions/$y.md or the README"
 done
 
 # ---- install.sh, run for real with stub actions ----

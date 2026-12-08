@@ -45,10 +45,11 @@ Each fact lives in one place. Other pages link to it instead of repeating it.
 
 | Fact | Lives in |
 |---|---|
-| Version status | First line of `versions/<year>.md`; the summary in the README table; `STATUS`, `TESTED` and `GAPS` in `scripts/profiles/<year>.sh` for the app (`tests/plans.sh` compares the three) |
-| Requirements for all versions (Mac, CrossOver, Rosetta 2, Homebrew, license) | README |
+| Version status | First line of `versions/<year>.md`; the README table; `STATUS` and `TESTED` in `scripts/profiles/<year>.sh` for the app (`tests/plans.sh` compares the three); `GAPS` there is the app's one-line summary |
+| Requirements for all versions (Mac, CrossOver, license) | README; Homebrew for Terminal in `docs/commands.md` |
 | Which file goes where; disk space per version | `installers/README.md` |
-| Install, `./revit` commands, updating, restore points | README |
+| Install with the app | README |
+| Install from Terminal, `./revit` commands and settings, updating, restore points | `docs/commands.md` |
 | First launch (2020, 2023 and 2024 and newer) | README |
 | Issues of one version, with a one-line workaround | `versions/<year>.md` |
 | Problems by symptom, shared by versions, longer workarounds, how to report a problem | `docs/troubleshooting.md` |

@@ -18,7 +18,7 @@ All versions
 
 **Solution:** `./revit rebuild <year>`. It deletes the bottle and installs Revit into it again. Revit's settings and
 add-ins in the bottle are reset; your projects in Documents stay. If it turns out worse, `./revit rollback <year>` brings
-the old bottle back. See [Updating](../README.md#updating).
+the old bottle back. See [Restore points](commands.md#restore-points).
 
 ### Revit hangs
 
