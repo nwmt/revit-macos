@@ -3,9 +3,8 @@
 Run Autodesk Revit for Windows on a Mac with [CrossOver](https://www.codeweavers.com/crossover).
 No virtual machine, no Windows installation. Revit 2020, 2021 and 2023–2027 run; 2022 is not tested yet.
 
-**[Download Mac BIM Dock](https://github.com/nwmt/revit-macos/releases?q=Mac+BIM+Dock)**: the app installs Revit,
-starts it, opens your Revit files from Finder and keeps each version healthy. Take the newest
-`Mac-BIM-Dock-<version>.dmg`.
+**[Download Mac BIM Dock](https://github.com/nwmt/revit-macos/releases/latest/download/Mac-BIM-Dock.dmg)**: the app
+installs Revit, starts it, opens your Revit files from Finder and keeps each version healthy.
 
 ## What you need
 

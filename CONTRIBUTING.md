@@ -102,7 +102,7 @@ Then set `SHIMS_VERSION` and `SHIMS_SHA256` in `scripts/lib/shims.sh` to the new
 `./revit install` downloads it. Until then, clones with changed shim sources build them from source.
 
 The menu bar app is built and published the same way: push a tag `app-vX.Y.Z` (`.github/workflows/app.yml` runs
-`app/build.sh` and publishes a pre-release with the DMG and the 7-Zip and cabextract sources). The tools it bundles
+`app/build.sh` and publishes the Latest release with the DMG and the 7-Zip and cabextract sources). The tools it bundles
 are pinned in `app/tools.sh`, its name and minimum macOS in `app/app.conf`. If the shim sources changed since the
 pinned shims release, release the shims first: the app build refuses shims that do not fit the sources.
 `app/build.sh <version>` builds the same DMG locally; the Command Line Tools are enough.

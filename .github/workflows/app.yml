@@ -1,6 +1,6 @@
 name: App
 
-# Push a tag like app-v0.1.0 to build the menu bar app (app/build.sh) and publish its DMG as a pre-release.
+# Push a tag like app-v0.1.0 to build the menu bar app (app/build.sh) and publish its DMG as the Latest release.
 # A pull request that touches the app builds it too and keeps the DMG as a build artifact, to test before any tag;
 # so does a manual run (Actions → App → Run workflow).
 on:
@@ -52,7 +52,7 @@ jobs:
             dist/app/*.dmg
             dist/app/*.dmg.sha256
             dist/app/sources/*
-      - name: Publish a pre-release (tag)
+      - name: Publish the release (tag)
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -61,7 +61,7 @@ jobs:
           DMG="dist/app/${APP_NAME// /-}-$VER.dmg"
           SUM="$(cut -d' ' -f1 "$DMG.sha256")"
           cat > notes.md <<NOTES
-          $APP_NAME for Autodesk® Revit® on Apple Silicon Macs. Pre-release: not yet checked on a clean Mac.
+          $APP_NAME for Autodesk® Revit® on Apple Silicon Macs. Not yet checked on a clean Mac.
 
           **Install:** open the DMG and drag $APP_NAME to Applications, then start it from there. It is not signed
           with a Developer ID yet: the first time, macOS refuses it; open System Settings → Privacy & Security and
@@ -78,5 +78,8 @@ jobs:
           Not affiliated with or endorsed by Autodesk. Autodesk and Revit are registered trademarks or trademarks of
           Autodesk, Inc., in the USA and other countries.
           NOTES
-          gh release create "$GITHUB_REF_NAME" "$DMG" "$DMG.sha256" dist/app/sources/* --prerelease \
-            --title "$APP_NAME $VER" --notes-file notes.md
+          # the README links to releases/latest/download/<name>.dmg, so the app's release is Latest and carries the DMG
+          # under a name without the version too
+          cp "$DMG" "dist/app/${APP_NAME// /-}.dmg"
+          gh release create "$GITHUB_REF_NAME" "$DMG" "$DMG.sha256" "dist/app/${APP_NAME// /-}.dmg" dist/app/sources/* \
+            --latest --title "$APP_NAME $VER" --notes-file notes.md

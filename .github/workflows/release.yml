@@ -32,4 +32,4 @@ jobs:
 
           SHA-256 of \`revit-macos-shims-$VER.zip\`: \`$SUM\`
           NOTES
-          gh release create "$GITHUB_REF_NAME" dist/* --title "revit-macos $VER" --notes-file notes.md --generate-notes
+          gh release create "$GITHUB_REF_NAME" dist/* --latest=false --title "revit-macos $VER" --notes-file notes.md --generate-notes
