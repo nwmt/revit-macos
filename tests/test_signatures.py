@@ -47,6 +47,8 @@ SAMPLES = {
                               "' 0:< DBG_WARN: Register DragDrop event failed: -2147221246"),
     "journal-assertion": ("' 0:< Assertion failed: line 52 of d:\\ship\\pipeline\\dataintegrity.cpp",
                           "' 0:< License mode: User"),
+    "journal-signin-closed": ("' 0:< [IDSDK] 3024: The Identity Manager dialog closed before sign-in completed",
+                              "' 0:< [IDSDK] 0: Signed in"),
     "licensing-no-answer": ("the Autodesk licensing service does not answer, so RVT.msi would fail",
                             "AdskLicensingService has been upgraded successfully"),
     "licensing-install-failed": ("the licensing installer returned 5",

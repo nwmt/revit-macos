@@ -1336,6 +1336,14 @@ class Logs(Sandbox):
         self.assertIn("seen in the Revit session of", cs["logs.journal-assertion"].title)
         self.assertEqual(cs["logs.journal-assertion"].detail, "Journals/journal.0007.txt: line 1")
 
+    def test_signin_closed_in_the_journal(self):
+        self.journal(8, ["' 0:< [IDSDK] 3024: The Identity Manager dialog closed"],
+                     time.mktime((2026, 10, 18, 9, 0, 0, 0, 0, -1)))
+        c = self.by_id(self.checks())["logs.journal-signin-closed"]
+        self.assertEqual(c.status, "warn")
+        self.assertIn("Autodesk Sign-In with this bottle's name", c.fix)
+        self.assertEqual(c.doc, "docs/troubleshooting.md#sign-in-window-closed-before-sign-in-finished")
+
     def test_ecdsa_counts_in_the_json_only(self):
         self.session("20261017-120000", HEALTHY + [ECDSA] * 3 + [ECDSA.replace("0xc000a000", "0x0")])
         cs = self.checks()

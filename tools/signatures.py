@@ -44,12 +44,13 @@ REBUILD = "{rebuild}"     # doctor puts its rebuild advice here: ./revit rebuild
 
 class Sig:
     """One signature. lits: literals a matching line holds one of (the fast search of tools/report.py through a big
-    log); name: how ./revit test names it in a verdict."""
+    log); name: how ./revit test names it in a verdict; crash: a journal warning that means Revit crashed (./revit
+    test's classifier), False for one that means something else went wrong."""
 
-    def __init__(self, id_, where, pattern, level, years, meaning, fix, doc, source, lits, name=None):
+    def __init__(self, id_, where, pattern, level, years, meaning, fix, doc, source, lits, name=None, crash=True):
         self.id, self.where, self.pattern, self.level, self.years = id_, where, pattern, level, years
         self.meaning, self.fix, self.doc, self.source, self.lits = meaning, fix, doc, source, tuple(lits)
-        self.name = name or id_
+        self.name, self.crash = name or id_, crash
         self.rx = re.compile(pattern)
 
     def for_year(self, year):
@@ -113,6 +114,13 @@ CATALOG = (
         "Revit stopped on a failed assertion", "", REPORT,
         "Revit's journal line for a failed internal check, for example when Wine could not import its key",
         ("Assertion failed",), name="Assertion failed"),
+    Sig("journal-signin-closed", "journal", r"\[IDSDK\] 3024: The Identity Manager dialog closed", "warn", "all",
+        "Autodesk's sign-in window closed before sign-in finished",
+        "start Revit again and keep it open until sign-in finishes; when the browser asks which app should open "
+        "the link, choose Autodesk Sign-In with this bottle's name",
+        "sign-in-window-closed-before-sign-in-finished",
+        "the sign-in result 3024 of Autodesk's Identity Manager, from the code of another Revit-on-Mac launcher; "
+        "not yet seen in a journal of ours", ("[IDSDK] 3024",), crash=False),
     # ---- an install's step logs ----
     Sig("licensing-no-answer", "steplog", r"licensing service does not answer", "warn", "all",
         "the install stopped: the Autodesk licensing service did not answer", REBUILD,
@@ -147,7 +155,7 @@ def of(where, year=None, level=None):
 
 def journal_strong():
     """[(name, regex)] of the warn signatures of a journal: the crash classifier of ./revit test."""
-    return [(s.name, s.rx) for s in of("journal", level="warn")]
+    return [(s.name, s.rx) for s in of("journal", level="warn") if s.crash]
 
 
 def journal_rx():

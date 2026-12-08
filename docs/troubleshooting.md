@@ -134,6 +134,13 @@ Revit waits for a sign-in that never comes.
 link, choose **Autodesk Sign-In (rvt2025-a)** with the bottle of the Revit you started. If the browser does not ask,
 it remembered the other app: in Firefox, Settings → General → Applications, set `adskidmgr` to "Always ask".
 
+### Sign-in window closed before sign-in finished
+
+Any Revit year. `./revit doctor <year>` reports it when Revit's newest journal says so.
+
+**Solution:** Start Revit again and keep it open until sign-in finishes. If the browser asks which app should open the
+link, choose **Autodesk Sign-In (rvt2025-a)** with your bottle's name.
+
 ## Speed
 
 ### Revit pauses for about 5 seconds
