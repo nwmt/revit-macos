@@ -120,7 +120,7 @@ check "every year: no richedit or tlbpin, ncryptshim rvtfix wineriched critical 
 2026 ncryptshim rvtfix wineriched
 2027 ncryptshim rvtfix wineriched"
 reset; in_repo 'load_profile 2021; echo "${STEPS[*]}"'
-check "the 2021 profile: rvtfix right before wineriched, then dynamo wpfsw samples" test "$OUT" = "netfx vc fonts licensing svcshim adsso rvt pkgs register ncryptshim ssoenv wbemshim d3d9dxvk warpshim gdoff rvtfix wineriched dynamo wpfsw samples gdrive"
+check "the 2021 profile: rvtfix right before wineriched, then dynamo wpfsw samples steel" test "$OUT" = "netfx vc fonts licensing svcshim adsso rvt pkgs register ncryptshim ssoenv wbemshim d3d9dxvk warpshim gdoff rvtfix wineriched dynamo wpfsw samples steel gdrive"
 reset; in_repo 'load_profile 2023; echo "${STEPS[*]}"'
 check "the 2023 profile: rvtfix right before wineriched, AdSSO and no idmgr, webview2 or wv2fix" test "$OUT" = "vc fonts netfx licensing svcshim adsso rvt pkgs register ncryptshim ssoenv wbemshim d3d9dxvk warpshim gdoff rvtfix wineriched dynamo gdrive"
 reset; in_repo 'for y in "${REVIT_SUPPORTED[@]}"; do load_profile $y; s=" ${STEPS[*]} "; r="${s%% rvtfix *}"; w="${s%% wineriched *}"
@@ -752,6 +752,10 @@ STEP_ENV=(REVIT_STEEL=off); run_steps 2020 rvt2020-t steel; expect "steel=off on
 check "steel=off on 2020: its two manifests moved, the DLL stays" eval '[ "$(ls "$SA2")" = DscAddinManagerBase.dll ] && [ "$(ls "$BOTTLES/rvt2020-t/revit-macos/steel-off" | xargs)" = "RvtDwgAddon.addin RvtSteelConnectionsUI.addin" ]'
 STEP_ENV=(REVIT_STEEL=on); run_steps 2020 rvt2020-t steel; expect "steel=on on 2020" 0 "Steel Connections on"
 check "steel=on on 2020: both back" eval '[ "$(ls "$SA2" | xargs)" = "DscAddinManagerBase.dll RvtDwgAddon.addin RvtSteelConnectionsUI.addin" ]'
+mkbottle rvt2021-t 2021 2021
+SA3="$BOTTLES/rvt2021-t/drive_c/Program Files/Autodesk/Revit 2021/AddIns/SteelConnections"; mkdir -p "$SA3"; touch "$SA3/Autodesk.SteelConnectionsDB.addin" "$SA3/Autodesk.SteelConnectionsUI.addin"
+STEP_ENV=(REVIT_STEEL=off); run_steps 2021 rvt2021-t steel; expect "steel=off on 2021" 0 "Steel Connections off"
+check "steel=off on 2021: both manifests moved" eval '[ -z "$(ls "$SA3")" ] && [ "$(ls "$BOTTLES/rvt2021-t/revit-macos/steel-off" | xargs)" = "Autodesk.SteelConnectionsDB.addin Autodesk.SteelConnectionsUI.addin" ]'
 steel_world "DB UI" "DB UI"; steel_run REVIT_STEEL=off; expect "steel=off with both places full" 0 "off"; check "steel=off with both places full: the folder is empty" steel_is "" "DB UI"
 steel_world "DB UI" "DB UI"; steel_run REVIT_STEEL=on; expect "steel=on with both places full" 0 "on"; check "steel=on: the kept file wins" grep -qx s "$SA/Autodesk.SteelConnectionsDB.addin"
 steel_world "DB" ""; steel_run REVIT_STEEL=off; expect "steel=off with a file lost" 1 "steel"; check "steel=off with a file lost: nothing moved" steel_is "DB" ""

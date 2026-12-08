@@ -540,9 +540,10 @@ check "status: a bottle no install record names" eval '[ "$(sj rvt2024-a built)"
 check "status: the shims of this engine" grep -q '"shims_now":"' <<<"$OUT"
 mkdir -p "$BOTTLES/rvt2024-a/revit-macos"; printf '{"kind":"install","result":"ok","shims":"0.15.0","engine":"app:0.1.3","time":"t"}\n' > "$BOTTLES/rvt2024-a/revit-macos/runs.ndjson"
 run "" status --json; check "status: what built the bottle" eval '[ "$(sj rvt2024-a built)" = "{\"build\":\"\",\"engine\":\"app:0.1.3\",\"shims\":\"0.15.0\",\"time\":\"t\"}" ]'
-reset; bottle rvt2027-a 2027 2027; bottle rvt2020-a 2020 2020; run "" status --json
+reset; bottle rvt2027-a 2027 2027; bottle rvt2020-a 2020 2020; bottle rvt2021-a 2021 2021; run "" status --json
 check "status: 2027 has all five settings" eval '[ "$(sj rvt2027-a settings)" = "{\"gdrive\":\"auto\",\"keys\":\"\",\"retina\":\"\",\"steel\":\"none\",\"theme\":\"\"}" ]'
 check "status: 2020 has steel, no theme" eval '[ "$(sj rvt2020-a settings)" = "{\"gdrive\":\"auto\",\"keys\":\"\",\"retina\":\"\",\"steel\":\"none\"}" ]'
+check "status: 2021 has steel only" eval '[ "$(sj rvt2021-a settings)" = "{\"gdrive\":\"auto\",\"steel\":\"none\"}" ]'
 check "status: how each year signs in" eval 'grep -q "\"signin\":\"adsso\"" <<<"$(sj rvt2020-a support)" && grep -q "\"signin\":\"idmgr\"" <<<"$(sj rvt2027-a support)"'
 run "" status; check "status without --json: no new words" eval '! grep -q support <<<"$OUT"'
 check "status: a non-Revit bottle is left out" eval '! grep -q "\"exp\"" <<<"$OUT"'
@@ -773,7 +774,11 @@ reset; bottle rvt2027-a 2027 2027; run "" set 2027 steel=maybe; expect "set: an 
 reset; bottle rvt2020-a 2020 2020; run "" set 2020 steel=off; expect "set steel=off on 2020" 0 "Revit 2020 (rvt2020-a): steel=off"
 check "set steel=off on 2020: the steel step" called "run-steps.sh 2020 rvt2020-a steel |"
 check "set steel=off on 2020: says what it costs there" grep -qF "Views with steel connections no longer close Revit" <<<"$OUT"
-reset; bottle rvt2025-a 2025 2025; run "" set 2025 steel=off; expect "set steel on 2025: refused" 1 "The steel setting is for Revit 2020 and 2027 only."
+reset; bottle rvt2021-a 2021 2021; run "" set 2021 steel=off; expect "set steel=off on 2021" 0 "Revit 2021 (rvt2021-a): steel=off"
+check "set steel=off on 2021: the steel step" called "run-steps.sh 2021 rvt2021-a steel |"
+check "set steel=off on 2021: says what it costs there" grep -qF "Steel connections no longer stop printing" <<<"$OUT"
+reset; bottle rvt2021-a 2021 2021; run "" set 2021 retina=off; expect "set retina on 2021: refused" 1 "Retina and Mac keys are tested on Revit 2020 and 2027 only."
+reset; bottle rvt2025-a 2025 2025; run "" set 2025 steel=off; expect "set steel on 2025: refused" 1 "The steel setting is for Revit 2020, 2021 and 2027 only."
 reset; bottle rvt2027-a 2027 2027; run "" set 2027 extras=on; expect "set extras=on" 0 "Revit 2027 (rvt2027-a): extras=on"
 check "set extras=on: the extras step, one steps run" called "run-steps.sh 2027 rvt2027-a extras |"
 reset; bottle rvt2027-a 2027 2027; run "" set 2027 extras=some; expect "set: an unknown extras value" 1 "extras is on or off"

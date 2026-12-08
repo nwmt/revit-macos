@@ -56,6 +56,9 @@ public struct SettingsDraft: Equatable, Sendable {
     public static let keys = ["retina", "keys", "theme", "steel"]
     /// The price of steel=off, as the engine and versions/<year>.md state it.
     public static func steelCost(year: Int) -> String {
+        if year == 2021 {
+            return String(localized: "On: printing a model with steel connections can hang or stop with an error. Off: it prints, but the steel connection tools are gone.")
+        }
         if year == 2020 {
             return String(localized: "On: Revit closes when it draws a view with steel connections. Off: such views open, but the steel connection tools are gone.")
         }

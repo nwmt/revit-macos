@@ -5,6 +5,6 @@ Plan:
   4. scripts/new-bottle.sh 2021 rvt2021-a
   5. scripts/run-steps.sh 2021 rvt2021-a
   6. scripts/make-apps.sh 2021 rvt2021-a
-Steps: netfx vc fonts licensing svcshim adsso rvt pkgs register ncryptshim ssoenv wbemshim d3d9dxvk warpshim gdoff rvtfix wineriched dynamo wpfsw samples gdrive
+Steps: netfx vc fonts licensing svcshim adsso rvt pkgs register ncryptshim ssoenv wbemshim d3d9dxvk warpshim gdoff rvtfix wineriched dynamo wpfsw samples steel gdrive
 
 Fix the items marked ✗ and run ./revit install 2021 again.
