@@ -25,11 +25,8 @@ Keep the file names as Autodesk gives them. Only the versions you install need t
 
 ## Extra files
 
-- **msls31.dll** (Revit 2021, required) → `installers/redist/win7sp1/x64/`. Revit needs it to show
-  text. Where to get it: [What you need](../README.md#what-you-need). A new install of Revit 2020 or 2023–2027 uses no Windows files for text.
-- **.NET Framework 4.0** (Revit 2020, 2023, 2024), **WebView2 runtime** (Revit 2024 and newer) and the **RichEdit
-  files** (Revit 2021): `./revit install` downloads them from Microsoft by itself, once (.NET 4.0 50 MB, WebView2 about 200 MB,
-  the Windows 7 SP1 package with RichEdit about 947 MB). WebView2 is always the newest build: delete
+- **.NET Framework 4.0** (Revit 2020, 2023, 2024) and the **WebView2 runtime** (Revit 2024 and newer): `./revit install`
+  downloads them from Microsoft by itself, once (.NET 4.0 50 MB, WebView2 about 200 MB). WebView2 is always the newest build: delete
   `installers/redist/webview2/` to get a newer one with the next `./revit install`.
 
 ## Add-ins (optional)
@@ -127,7 +124,6 @@ installers/
 │   ├── RVT_2027_NA_win_db_002_002.7z
 │   └── update/Revit_2027_3_0.exe                          downloaded
 ├── redist/
-│   ├── win7sp1/x64/msls31.dll                             the years that need it
 │   ├── dotNetFx40_Full_x86_x64.exe                        downloaded; 2020, 2023, 2024
 │   ├── webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe   downloaded; 2024 and newer
 │   └── nuget/system.valuetuple.4.5.0.nupkg                Enscape, 2020
