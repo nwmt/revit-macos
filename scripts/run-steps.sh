@@ -29,11 +29,6 @@ revit_bottle_name_ok "$NAME_ARG" \
 LIST=("$@"); [ ${#LIST[@]} -gt 0 ] || LIST=(${STEPS[@]+"${STEPS[@]}"})
 [ ${#LIST[@]} -gt 0 ] || usage_die "There are no steps to run for Revit $YEAR."
 for s in "${LIST[@]}"; do declare -F "step_$s" >/dev/null || usage_die "Unknown step: $s"; done
-if [ ${#RICHEDIT[@]} -eq 0 ]; then   # Microsoft's RichEdit and tlbpin over Wine's own: text would mix the two
-  for s in "${LIST[@]}"; do
-    case "$s" in richedit|tlbpin) usage_die "Revit $YEAR uses Wine's own RichEdit: step $s is not for it." ;; esac
-  done
-fi
 CRITICAL+=" $CRITICAL_EXTRA"
 
 lock_take "run-steps.sh $YEAR $NAME_ARG ${LIST[*]}"

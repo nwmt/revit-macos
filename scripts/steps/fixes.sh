@@ -1,5 +1,4 @@
-# Install steps: our fixes for Wine inside Revit — shims, Microsoft's RichEdit, DXVK for Direct3D 9, the WebView2
-# browser, the Downloads folder, the PDF printer — and Retina and Mac keys. Nothing changes an Autodesk file on disk.
+# Install steps: our fixes for Wine inside Revit — shims, DXVK for Direct3D 9, the WebView2 browser, the Downloads folder, the PDF printer — and Retina and Mac keys. Nothing changes an Autodesk file on disk.
 # Sourced by scripts/run-steps.sh.
 
 step_ncryptshim() { # Wine's ncrypt cannot import a private ECDSA P-256 key (ECCPRIVATEBLOB) → assert in
@@ -52,32 +51,6 @@ step_wbemshim() { # WMI: several async queries on one IWbemServices (tools/shims
   w reg add 'HKLM\Software\Classes\CLSID\{4590F811-1D3A-11D0-891F-00AA004B2E24}\InprocServer32' /ve \
     /d 'C:\windows\system32\wbem\wbemshim.dll' /f || return 1
   detail "CLSID_WbemLocator (x64) → system32\\wbem\\wbemshim.dll"
-}
-
-step_richedit() { # Microsoft's x64 RichEdit (Windows 7 SP1) for Revit.exe: TOM in Wine's RichEdit is stubs, and text
-  # in views crashes Revit. msftedit and riched20 delay-load msls31 and usp10; x64 msls31 comes from a licensed
-  # Windows 7/10 x64 PC (installers/README.md). msftedit goes into system32 only: Revit looks in its own folder first,
-  # but the system32 copy is already loaded by then, and a second copy fails to register its window classes
-  local rx="$DATA/installers/redist/win7sp1/x64" dll dir
-  [ -f "$rx/riched20.dll" ] || "$ROOT/scripts/get-win7-richedit.sh" || return 1
-  [ -f "$rx/msls31.dll" ] || { echo "no $rx/msls31.dll (x64, from a licensed Windows 7/10 x64 PC)"; return 1; }
-  rm -f "$RD/msftedit.dll"
-  for dll in "${RICHEDIT[@]}"; do
-    dir="$RD"; [ "$dll" = msftedit ] && dir=""
-    put_native_dll "$dll" "$rx/$dll.dll" "$dir" Revit.exe || return 1
-  done
-  detail "${RICHEDIT[*]} → Revit $YEAR + system32 (AppDefaults Revit.exe native,builtin)"
-}
-
-step_tlbpin() { # LoadRegTypeLib(LIBID_tom) cache for Revit.exe (tools/shims/tlbpin, built as msls31.dll, forwards to
-  # Microsoft's msls31_ms.dll): otherwise the TOM typelib is parsed again for every text and views are created 2–3×
-  # slower. Run after richedit
-  local rx="$DATA/installers/redist/win7sp1/x64" d
-  shim_pair_refresh || return 1
-  for d in "$B/drive_c/windows/system32" "$RD"; do cp "$rx/msls31.dll" "$d/msls31_ms.dll" || return 1; done
-  put_native_dll msls31 "$(shim_dir)/tlbpin/msls31.dll" "$RD" || return 1
-  app_override Revit.exe msls31_ms || return 1
-  detail "msls31.dll (shim: TOM cache) → msls31_ms.dll"
 }
 
 step_wineriched() { # Revit's text on Wine's own RichEdit (rvtfix fix 18) needs every text DLL to be Wine's: a Microsoft

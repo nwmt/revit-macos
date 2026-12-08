@@ -1696,7 +1696,8 @@ class Contract(unittest.TestCase):
                 steps.update(re.findall(r"^step_([A-Za-z0-9_-]+)\(\)", h.read(), re.M))
         self.assertTrue(steps)
         self.assertEqual(sorted(steps - set(dr.FIXES)), [], "steps without an entry in doctor.FIXES")
-        self.assertEqual(sorted(set(dr.FIXES) - steps), [], "entries for steps that do not exist")
+        self.assertEqual(sorted(set(dr.FIXES) - steps - set(dr.MS_TEXT_STEPS)), [], "entries for steps that do not exist")
+        self.assertEqual(sorted(steps & set(dr.MS_TEXT_STEPS)), [], "the old text steps are for old bottles only")
         for s, fx in dr.FIXES.items():
             self.assertTrue(fx["symptom"], s)
             self.assertTrue(fx["checks"] or fx["why"], s)

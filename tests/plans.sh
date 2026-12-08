@@ -237,19 +237,17 @@ EOF
   # no year needs msls31.dll
   prep; rm "$R/installers/redist/win7sp1/x64/msls31.dll"
   for y in 2020 2021 2023 2024 2025 2026 2027; do inst "$y" "rvt$y-t"; ! grep -qF "msls31.dll missing" <<<"$OUT" && ok "$y installs without msls31.dll" || fail "$y installs without msls31.dll" "$OUT"; done
-  # 2021, 2023, 2024 and 2026 with no SP1 cache at all end well: the runner ran, launchers made, the bottle ready; the
-  # RichEdit download never
+  # 2021, 2023, 2024 and 2026 with no SP1 cache at all end well: the runner ran, launchers made, the bottle ready
   for y in 2021 2023 2024 2026; do
   prep; rm -rf "$R/installers/redist/win7sp1"
-  printf '#!/bin/bash\necho "get-win7-richedit $*" >> "%s/calls"; exit 1\n' "$T" > "$R/scripts/get-win7-richedit.sh"
   cat > "$R/scripts/run-steps.sh" <<EOF
 #!/bin/bash
 echo "run-steps \$*" >> "$T/calls"
 mkdir -p "$BOTTLES/\$2/drive_c/Program Files/Autodesk/Revit \$1"; touch "$BOTTLES/\$2/drive_c/Program Files/Autodesk/Revit \$1/Revit.exe"
 EOF
-  chmod +x "$R/scripts/run-steps.sh" "$R/scripts/get-win7-richedit.sh"; inst $y rvt$y-t
+  chmod +x "$R/scripts/run-steps.sh"; inst $y rvt$y-t
   if [ "$RC" = 0 ] && grep -q "^run-steps $y rvt$y-t" "$T/calls" && grep -qx "make-apps $y rvt$y-t" "$T/calls" \
-    && ! grep -q get-win7-richedit "$T/calls" && [ ! -e "$BOTTLES/rvt$y-t/revit-macos/not-ready" ]; then ok "$y installs with no SP1 cache: apps made, ready"
+    && [ ! -e "$BOTTLES/rvt$y-t/revit-macos/not-ready" ]; then ok "$y installs with no SP1 cache: apps made, ready"
   else fail "$y installs with no SP1 cache: apps made, ready" "rc=$RC
 $(cat "$T/calls")
 $OUT"; fi
