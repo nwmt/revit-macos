@@ -512,7 +512,8 @@ refused "Bottles on another disk"
 
 # ---- Ctrl-C through ./revit, with a Revit that ignores INT and TERM ----
 reset; echo stubborn > "$T/mode"; echo block > "$T/launcher"; fresh
-OUT="$(cd / && "${SB_ENV[@]}" STARTED="$T/revit-started" /usr/bin/perl -e '
+# watchdogs far off: only the Ctrl-C may end the run (on a slow runner one of them once won)
+OUT="$(cd / && "${SB_ENV[@]}" SMOKE_STALL=60 SMOKE_START_WAIT=60 SMOKE_TIMEOUT=90 STARTED="$T/revit-started" /usr/bin/perl -e '
   setpgrp(0, 0); my $p = fork; if (!$p) { $SIG{INT} = "DEFAULT"; exec @ARGV } $SIG{INT} = "IGNORE";
   for (1 .. 150) { last if -e $ENV{STARTED}; select(undef, undef, undef, 0.1) }
   kill "INT", -getpgrp(); waitpid($p, 0); printf "HOW exit=%d signal=%d\n", $? >> 8, $? & 127' \
@@ -526,6 +527,7 @@ check "Ctrl-C: the copy and its menu app are gone" eval 'gone rvt2027-a.test && 
 check "Ctrl-C: exactly one end event, last, stopped" one_end stopped
 check "Ctrl-C: every wine call went to the copy, none got the lock or events fd" only_copy rvt2027-a
 check "Ctrl-C: the lock is free" lock_free
+grep -q "^Stopped." <<<"$OUT" || printf 'output:\n%s\nevents:\n%s\n' "$OUT" "$EV" | sed 's/^/     /'
 
 # ---- end ----
 echo; echo "$((n - fails))/$n passed"; [ "$fails" -eq 0 ]
