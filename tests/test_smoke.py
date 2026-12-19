@@ -575,16 +575,50 @@ class Signin(Tmp):
                          f'        "Username"  , "{USER}"'], 40)
         r = run("signin", os.path.join(self.d, "b"), "2027")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(json.loads(r.stdout), {"signed_in": True, "journal_age_days": 40, "license_days_left": 5})
+        self.assertEqual(json.loads(r.stdout), {"signed_in": True, "journal_age_days": 40, "license_days_left": 5,
+                                                "token_hours_left": None})
         self.assertNotIn(USER, r.stdout)
+
+    def websvc(self, lines):
+        self.write(os.path.join("b", "drive_c", "users", "crossover", "AppData", "Local", "Autodesk", "Web Services",
+                                "Log", "WebServices.log"), "\n".join(lines) + "\n")
+
+    def ago(self, hours):
+        t = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=hours)
+        return t.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+    def test_token_hours_left_takes_the_soonest_product(self):
+        self.websvc([
+            f"{self.ago(30)} [AdSSO:1, 2] [AdWebServices.Session INFO] Login state for product aaa.1:: Server: "
+            f"Production, User name: {USER}, User id: X, Token expires in: Already expired, Login session expires in: 9",
+            f"{self.ago(20)} [AdSSO:1, 2] [AdWebServices.Refresher INFO] aaa.1:Token refreshed successfully. Token "
+            "expires in 1 day(s) and 23 hours",
+            f"{self.ago(2)} [AdSSO:1, 2] [AdWebServices.Refresher INFO] bbb.1:Token refresh timer message: Token "
+            "expires in 1 day(s). No need to refresh now.",
+        ])
+        h = sm.signin(os.path.join(self.d, "b"), 2020)["token_hours_left"]
+        self.assertAlmostEqual(h, 22.0, delta=0.1)
+        self.assertNotIn(USER, json.dumps(sm.signin(os.path.join(self.d, "b"), 2020)))
+
+    def test_token_expired_or_logged_out(self):
+        self.websvc([f"{self.ago(50)} [AdSSO:1, 2] [AdWebServices.Refresher INFO] aaa.1:Token refreshed successfully. "
+                     "Token expires in 1 day(s) and 23 hours"])
+        self.assertLess(sm.signin(os.path.join(self.d, "b"), 2020)["token_hours_left"], 0)
+        self.websvc([f"{self.ago(1)} [AdSSO:1, 2] [AdWebServices.Refresher INFO] aaa.1:Token refreshed successfully. "
+                     "Token expires in 1 day(s) and 23 hours",
+                     f"{self.ago(0.5)} [AdSSO:1, 2] [AdWebServices.Refresher ERROR] aaa.1:Current token is invalid "
+                     "and cannot be refreshed anymore. Logging out (asynchronously) to force a re-login."])
+        self.assertLessEqual(sm.signin(os.path.join(self.d, "b"), 2020)["token_hours_left"], 0)
 
     def test_not_signed_in(self):
         self.journal(3, ["' 0:< License mode: User"], 10)
         self.journal(4, ["' 0:< manage licensing"], 0)
         self.assertEqual(sm.signin(os.path.join(self.d, "b"), 2027),
-                         {"signed_in": False, "journal_age_days": 0, "license_days_left": None})
+                         {"signed_in": False, "journal_age_days": 0, "license_days_left": None,
+                          "token_hours_left": None})
         self.assertEqual(sm.signin(os.path.join(self.d, "none"), 2027),
-                         {"signed_in": False, "journal_age_days": None, "license_days_left": None})
+                         {"signed_in": False, "journal_age_days": None, "license_days_left": None,
+                          "token_hours_left": None})
 
 
 if __name__ == "__main__":

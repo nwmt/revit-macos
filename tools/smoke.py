@@ -7,7 +7,8 @@
   smoke.py template <clone_dir> <year>
       the project template for core: "WINPATH<TAB>revit.ini|table"; exit 1 if none exists in the bottle
   smoke.py signin <bottle_dir> <year>
-      {"signed_in", "journal_age_days", "license_days_left"} from Revit's newest journal in the bottle
+      {"signed_in", "journal_age_days", "license_days_left"} from Revit's newest journal in the bottle, and
+      "token_hours_left" of the AdSSO sign-in (null without one)
   smoke.py verdict <scenario> --journal FILE --replayed FILE|'' --since MARKER [--outputs DIR]
                    [--watchdog none|start|stall|total] [--signin-seen] [--no-start] [--crash-log FILE]
       {"verdict": "pass|fail|person", "kind", "reason", "fix", "dialog_id", "build", "release", "stopped_at",
@@ -92,6 +93,10 @@ EPOCH = datetime.datetime(2000, 1, 1)
 STOPPED = re.compile(r"stopped at line (\d+) journal file playback")   # 2024+ put JOURNAL_MARKER_TAIL_END: before it
 PLAYBACK = re.compile(r'started journal file playback of "([^"]*)"')
 EXPIRE = re.compile(r"license will expire in (\d+) days", re.I)
+WS_LINE = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?Z \[AdSSO:[^\]]*\] \[[^\]]*\] "
+                     r"(?:Login state for product )?([0-9a-f]+\.\d+):+(.*)$")
+WS_EXPIRES = re.compile(r"Token expires in:? ([^,.]*)|(Token has expired)")
+WS_GONE = re.compile(r"cannot be refreshed anymore|Completed logout|Failed to refresh token")
 
 FIX_SIGNIN = "Open Revit from ~/Applications, sign in, quit Revit, then run the test again."
 FIX_CROSSOVER = "Open CrossOver and answer what it asks (for example about the trial), then run the test again."
@@ -227,9 +232,53 @@ def find_template(bottle, year):
 
 # --- signin ---
 
+def token_hours_left(bottle):
+    """Hours until the soonest Autodesk AdSSO token in the bottle expires, from the newest line WebServices.log wrote
+    about each product (negative: expired or logged out); None without such lines (Identity Manager years). AdSSO
+    refreshes only an expired token, and a refresh in a copy of the bottle spends the one this bottle holds."""
+    path = os.path.join(bottle, *USER_DIR, "AppData", "Local", "Autodesk", "Web Services", "Log", "WebServices.log")
+    try:
+        start = max(0, os.path.getsize(path) - 8 * 1024 * 1024)
+    except OSError:
+        return None
+    ends = {}
+    for line in read_lines(path, start=start):
+        m = WS_LINE.match(line)
+        if not m:
+            continue
+        try:
+            t = datetime.datetime.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc)
+        except ValueError:
+            continue
+        product, rest = m.group(2), m.group(3)
+        if WS_GONE.search(rest):
+            ends[product] = t
+            continue
+        e = WS_EXPIRES.search(rest)
+        if not e:
+            continue
+        span = e.group(1) or e.group(2)
+        if "expired" in span.lower():
+            ends[product] = t
+            continue
+        d = re.search(r"(\d+) day", span)
+        h = re.search(r"(\d+) hour", span)
+        mi = re.search(r"(\d+) minute", span)
+        if not (d or h or mi):
+            continue
+        ends[product] = t + datetime.timedelta(days=int(d.group(1)) if d else 0, hours=int(h.group(1)) if h else 0,
+                                               minutes=int(mi.group(1)) if mi else 0)
+    if not ends:
+        return None
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return round((min(ends.values()) - now).total_seconds() / 3600, 1)
+
+
 def signin(bottle, year):
-    """What Revit's newest journal in the bottle says about the sign-in. Keeps no line and no value but these."""
-    out = {"signed_in": False, "journal_age_days": None, "license_days_left": None}
+    """What Revit's newest journal in the bottle says about the sign-in, and token_hours_left(). Keeps no line and no
+    value but these."""
+    out = {"signed_in": False, "journal_age_days": None, "license_days_left": None,
+           "token_hours_left": token_hours_left(bottle)}
     path = newest_journal(bottle, year)
     if not path:
         return out

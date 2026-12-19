@@ -233,12 +233,16 @@ elif [ -e "$C" ] && [ "$(marker_get "$C" state)" = kept ]; then
   \"$CX/bin/cxbottle\" --bottle \"$CLONE\" --delete --force"
 fi
 bottles_on_apfs "$B" || refuse failed 1 "The CrossOver bottles are not on an APFS volume, so a copy would take the full size of the bottle. ./revit test needs them on APFS."
-read -r s_in s_age s_days <<<"$(py signin "$B" "$YEAR" 2>/dev/null | shielded /usr/bin/perl -MJSON::PP -e '
+read -r s_in s_age s_days s_token <<<"$(py signin "$B" "$YEAR" 2>/dev/null | shielded /usr/bin/perl -MJSON::PP -e '
   my $d = eval { decode_json(join "", <STDIN>) } || {};
-  printf "%d %s %s\n", ($d->{signed_in} ? 1 : 0), $d->{journal_age_days} // "-", $d->{license_days_left} // "-"')"
+  printf "%d %s %s %s\n", ($d->{signed_in} ? 1 : 0), $d->{journal_age_days} // "-", $d->{license_days_left} // "-",
+    defined $d->{token_hours_left} ? ($d->{token_hours_left} < 1 ? "low" : "ok") : "-"')"
 stop_point   # a Ctrl-C during the check: stopped, not "sign in"
 [ "${s_in:-0}" = 1 ] \
   || refuse needs_person 3 "Open Revit $YEAR ($NAME) from ~/Applications, sign in, quit Revit, then run ./revit test $YEAR$SFX again."
+# Autodesk takes back a sign-in the copy renews: Revit in this bottle would then quit at licensing
+[ "${s_token:--}" != low ] \
+  || refuse needs_person 3 "Autodesk's sign-in in $NAME is due for renewal, and the copy would renew it in place of $NAME, which would then be signed out. Open Revit $YEAR ($NAME) from ~/Applications, wait for its Home screen, quit Revit, then run ./revit test $YEAR$SFX again."
 case "$(bottle_activity "$B")" in
   stopped) ;;
   active) refuse in_use 1 "Revit's background services still run in $NAME. Quit them with ./revit stop $YEAR$SFX, then run ./revit test $YEAR$SFX again." ;;
