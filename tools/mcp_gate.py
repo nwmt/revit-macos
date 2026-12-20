@@ -74,6 +74,8 @@ TOOLS = {
         "code": frozenset(("execute_revit_code",)),
     },
 }
+# arguments only the code tier may set: the bottle maps Z: to / and Y: to the home folder, so a folder reaches the Mac
+LOCKED_ARGS = {("autodesk", "export_views"): ("directoryPath",)}
 CLIENT_REQUESTS = frozenset(("initialize", "ping", "tools/list", "tools/call", "logging/setLevel"))
 CLIENT_NOTES = frozenset(("notifications/initialized", "notifications/cancelled"))
 SERVER_REQUESTS = frozenset(("ping",))
@@ -95,6 +97,18 @@ def tool_allowed(server, tier, name):
         return True
     t = TOOLS[server]
     return name in t["read"] or (tier == "write" and name in t["write"])
+
+
+def args_problem(server, tier, name, args, known):
+    """"args", "path" or None. known: the argument names tools/list gave for this tool, None if it was not listed."""
+    if tier == "code":
+        return None
+    args = {} if args is None else args
+    if known is None or not isinstance(args, dict) or not set(args) <= known:
+        return "args"
+    if any(args[k] is not None for k in LOCKED_ARGS.get((server, name), ()) if k in args):
+        return "path"
+    return None
 
 
 def tier_problem(server, tier, experimental):
@@ -276,6 +290,7 @@ class Session:
         self.waiting = {}            # our client's open requests: key -> (method, tool, started)
         self.seen_client, self.seen_server, self.server_open = set(), set(), set()
         self.hidden = set()
+        self.schemas = {}            # tool -> argument names its tools/list entry describes
         self.queued = 0
         self.calls = self.denied = 0
         self.ending, self.gone = None, False
@@ -420,6 +435,7 @@ class Session:
             tool = self.tool_call(m)
             if tool is None:
                 return None
+            line = dumps(m)   # the server gets what was checked, not a line its parser may read differently
         with self.state:
             self.waiting[k] = (method, tool, time.monotonic())
         self.send_child(line)
@@ -443,6 +459,10 @@ class Session:
             self.end(reason)
         elif not tool_allowed(self.server, self.tier, name):
             reason = "tier"
+        else:
+            with self.state:
+                known = self.schemas.get(name)
+            reason = args_problem(self.server, self.tier, name, args, known)
         try:
             self.log("call", decision="deny" if reason else "allow", reason=reason, **rec)
         except OSError as e:
@@ -453,6 +473,10 @@ class Session:
         self.denied += 1
         text = {"tier": "This connection may not use %s: its token is for the %s tier. The person who runs Revit can "
                         "issue a token with a higher tier (docs/mcp.md)." % (name, self.tier),
+                "args": "The call was not made: list the tools first and pass only the arguments that %s describes."
+                        % name,
+                "path": "The call was not made: a %s token cannot choose the folder (%s). Leave it out and the files "
+                        "go to Documents." % (self.tier, ", ".join(LOCKED_ARGS.get((self.server, name), ()))),
                 "log": "The call was not made: the log of MCP calls cannot be written.",
                 "revoked": "The call was not made: the token of this connection was revoked."}[reason]
         self.send_client(dumps({"jsonrpc": "2.0", "id": i,
@@ -506,6 +530,10 @@ class Session:
             name = t.get("name") if isinstance(t, dict) else None
             if isinstance(name, str) and tool_allowed(self.server, self.tier, name):
                 kept.append(t)
+                schema = t.get("inputSchema")
+                props = schema.get("properties") if isinstance(schema, dict) else None
+                with self.state:
+                    self.schemas[name] = frozenset(props) if isinstance(props, dict) else frozenset()
             elif isinstance(name, str) and not any(name in s for s in TOOLS[self.server].values()) \
                     and name not in self.hidden:
                 self.hidden.add(name)

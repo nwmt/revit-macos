@@ -37,8 +37,9 @@ for line in sys.stdin:
             out({"jsonrpc": "2.0", "id": 900, "method": "sampling/createMessage", "params": {}})
             out({"jsonrpc": "2.0", "id": 901, "method": "ping"})
     elif method == "tools/list":
-        out({"jsonrpc": "2.0", "id": i, "result": {"tools": [{"name": n} for n in os.environ["FAKE_TOOLS"].split()],
-             "nextCursor": "more"}})
+        schemas = json.loads(os.environ.get("FAKE_SCHEMAS") or "{}")
+        out({"jsonrpc": "2.0", "id": i, "result": {"tools": [dict(name=n, **({"inputSchema": schemas[n]} if n in schemas
+             else {})) for n in os.environ["FAKE_TOOLS"].split()], "nextCursor": "more"}})
     elif method == "tools/call":
         text = "x" * (5 << 20) if mode == "big" else "done"
         out({"jsonrpc": "2.0", "id": i, "result": {"content": [{"type": "text", "text": text}]}})
@@ -397,9 +398,14 @@ class Protocol(World):
         self.assertIn(b"not MCP", p.stderr.read())
         self.assertIn("server_noise", [e["event"] for e in self.audit()])
 
+    def listed(self, p, i=90):
+        self.send(p, {"jsonrpc": "2.0", "id": i, "method": "tools/list"})
+        return [t["name"] for t in self.recv(p)["result"]["tools"]]
+
     def test_a_big_answer(self):
         p = self.start(self.token("write"), mode="big", tools="query_model")
         self.init(p)
+        self.listed(p)
         self.assertGreater(len(self.call(p, 2, "query_model")["result"]["content"][0]["text"]), 5 << 20 - 1)
 
     def test_full_pipes_both_ways_do_not_block(self):
@@ -483,6 +489,68 @@ class Protocol(World):
         p = self.start(t)
         self.assertEqual(p.wait(20), 1)
         self.assertFalse(os.path.exists(self.d + "/argv"))
+
+
+class Arguments(World):
+    init, listed = Protocol.init, Protocol.listed
+    EXPORT = {"export_views": {"type": "object", "properties": {"revitInstanceId": {}, "viewIds": {},
+                                                                 "directoryPath": {}}}}
+
+    def test_table(self):
+        known = frozenset(("revitInstanceId", "directoryPath"))
+        cases = [("read", {"revitInstanceId": 1}, None), ("read", None, None),
+                 ("read", {"revitInstanceId": 1, "directoryPath": None}, None),
+                 ("read", {"directoryPath": "Z:\\Users"}, "path"), ("write", {"directoryPath": ""}, "path"),
+                 ("read", {"DirectoryPath": "Z:\\"}, "args"), ("read", [], "args"), ("read", "x", "args"),
+                 ("code", {"directoryPath": "Z:\\", "other": 1}, None)]
+        for tier, args, want in cases:
+            self.assertEqual(gate.args_problem("autodesk", tier, "export_views", args, known), want, (tier, args))
+        self.assertEqual(gate.args_problem("autodesk", "read", "query_model", {}, None), "args")
+        self.assertIsNone(gate.args_problem("autodesk", "code", "query_model", {"a": 1}, None))
+        self.assertIsNone(gate.args_problem("python", "write", "save_document", {"file_path": "Z:\\x"},
+                                            frozenset(("file_path",))))
+
+    def start_export(self, tier="read"):
+        p = self.start(self.token(tier), tools="export_views query_model",
+                       env={"FAKE_SCHEMAS": json.dumps(self.EXPORT)})
+        self.init(p)
+        return p
+
+    def test_a_folder_needs_code_and_documents_is_the_default(self):
+        p = self.start_export()
+        self.listed(p)
+        r = self.call(p, 2, "export_views", {"revitInstanceId": 1, "directoryPath": "Y:\\Library"})
+        self.assertIn("Documents", r["result"]["content"][0]["text"])
+        self.assertIn("result", self.call(p, 3, "export_views", {"revitInstanceId": 1, "directoryPath": None}))
+        self.assertEqual([m["id"] for m in self.seen() if m.get("method") == "tools/call"], [3])
+        p.stdin.close(); p.wait(20)
+        self.assertEqual([e.get("reason") for e in self.audit() if e["event"] == "call"], ["path", None])
+
+    def test_unknown_or_unlisted_arguments_stop_here(self):
+        p = self.start_export("write")
+        r = self.call(p, 2, "query_model")
+        self.assertIn("list the tools first", r["result"]["content"][0]["text"])
+        self.listed(p)
+        self.assertTrue(self.call(p, 3, "export_views", {"revitInstanceId": 1, "DirectoryPath": "Z:\\"})
+                        ["result"]["isError"])
+        self.assertTrue(self.call(p, 4, "query_model", {"anything": 1})["result"]["isError"])
+        self.assertIn("result", self.call(p, 5, "query_model"))
+        self.assertEqual([m["id"] for m in self.seen() if m.get("method") == "tools/call"], [5])
+
+    def test_the_server_gets_the_checked_call(self):
+        p = self.start_export()
+        self.listed(p)
+        self.send(p, b'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"export_views","arguments":'
+                     b'{"revitInstanceId":1,"directoryPath":"Z:\\\\","directoryPath":null}}}')
+        self.recv(p)
+        sent = open(self.d + "/seen").read().splitlines()[-1]
+        self.assertEqual(sent.count("directoryPath"), 1)
+        self.assertIsNone(json.loads(sent)["params"]["arguments"]["directoryPath"])
+
+    def test_code_passes_anything(self):
+        p = self.start(self.token("code", "python"), "python", "execute_revit_code")
+        self.init(p)
+        self.assertIn("result", self.call(p, 2, "execute_revit_code", {"code": "1", "extra": True}))
 
 
 class Lifecycle(World):

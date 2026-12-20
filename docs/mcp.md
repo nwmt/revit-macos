@@ -41,7 +41,8 @@ add-ins never see it. A token is for one bottle and one server. `./revit mcp tok
 | `code` | Everything the server offers, running code included. Python runs with your rights and can reach your files. Autodesk's server has this tier only with Experimental-Tools |
 
 Below `code`, a tool this project has not sorted into a tier stays hidden, so a new tool of a new server version needs
-an update here first.
+an update here first. A call may pass only the arguments the tool lists, and Autodesk's `export_views` cannot choose
+the folder: pictures of views go to your Documents folder.
 
 Every connection is logged in `mcp/audit/<bottle>.jsonl`, under the project folder (under
 `~/Library/Application Support/` for the app): when, which token, which tool, allowed or refused, and how it went.
