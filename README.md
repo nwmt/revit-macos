@@ -6,6 +6,8 @@ No virtual machine, no Windows installation. Revit 2020, 2021 and 2023–2027 ru
 **[Download Mac BIM Dock](https://github.com/nwmt/revit-macos/releases/latest/download/Mac-BIM-Dock.dmg)**: the app
 installs Revit, starts it, opens your Revit files from Finder and keeps each version healthy.
 
+![Revit 2027 on a Mac with Autodesk's Snowdon Towers sample open in a 3D view](docs/images/revit-2027-on-mac.jpg)
+
 ## What you need
 
 - A Mac with Apple Silicon (M1 or newer) and macOS 27, with up to 60 GB of free disk space, depending on the version

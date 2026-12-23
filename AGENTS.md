@@ -25,7 +25,7 @@ tests/              sandbox tests: revit-cli.sh, plans.sh, steps.sh, shims.sh, a
 
 ## Rules
 - Read CONTRIBUTING.md; enable hooks with `git config core.hooksPath .githooks`.
-- English only; no personal data; no binaries. `.githooks/check-tree` must pass.
+- English only; no personal data; no binaries except pictures in `docs/images/`. `.githooks/check-tree` must pass.
 - Do not change behavior when editing comments. Shell scripts must pass `bash -n`.
 - Status is factual: "works" only after a real Revit run.
 - One fact, one place: see "Writing docs" in CONTRIBUTING.md.

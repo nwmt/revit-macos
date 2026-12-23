@@ -25,7 +25,8 @@ bottle.
    `type(scope): description`. Types: `feat fix perf refactor style docs chore test ci build`.
 4. English only — code, comments, docs, commit messages.
 5. No personal data (names, emails, hostnames, `/Users/<name>` paths), no
-   installers, DLLs from Windows, license files or logs. The hooks check this;
+   installers, DLLs from Windows, license files or logs. Pictures go into `docs/images/` (PNG or JPG, up to 1 MB) with
+   account names and other people's data painted over. The hooks check paths, types and sizes, not what a picture shows;
    `.githooks/check-tree` runs the full check by hand.
 6. Every manual step must also be a step in `scripts/steps/` (or a script in
    `scripts/`), so a bottle can be rebuilt from scratch.

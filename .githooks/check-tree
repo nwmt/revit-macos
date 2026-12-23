@@ -2,7 +2,7 @@
 # Checks one snapshot of the repo: what is staged (default) or a commit.
 #   .githooks/check-tree            the index (pre-commit)
 #   .githooks/check-tree <commit>   a commit (pre-push runs it for every commit it publishes)
-# Rules: allowed paths only, no binaries or big files, bash syntax, letters A-Z only, no personal data.
+# Rules: allowed paths only, no binaries (but pictures in docs/images/) or big files, bash syntax, letters A-Z only, no personal data.
 cd "$(git rev-parse --show-toplevel)" || exit 1
 . .githooks/lib.sh
 REV="${1:-}"
@@ -29,7 +29,10 @@ while IFS= read -r f; do
   esac
   size="$(git cat-file -s "$PFX$f")"
   [ "$size" -gt 1048576 ] && bad "file over 1 MB: $f ($size bytes)"
-  if [ "$size" -gt 0 ] && ! grep -qxF -- "$f" <<<"$text"; then bad "binary content: $f"; fi
+  case "$lower" in
+    docs/images/*.png|docs/images/*.jpg) ;;
+    *) if [ "$size" -gt 0 ] && ! grep -qxF -- "$f" <<<"$text"; then bad "binary content: $f"; fi ;;
+  esac
   case "$f" in *.sh|revit|.githooks/*|scripts/lib/cxwine) git show "$PFX$f" | bash -n 2>/dev/null || bad "bash syntax error: $f"
     # bash 3.2 in a UTF-8 locale reads a letter such as … after $name as part of the name: write ${name}…
     hits="$(git show "$PFX$f" | LC_ALL=C grep -nE "$NAME_THEN_UTF8")" && bad "\$name before a non-ASCII letter, use \${name}: $f" "$hits" ;;
