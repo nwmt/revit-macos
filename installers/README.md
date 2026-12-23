@@ -35,6 +35,9 @@ For `./revit addins`. It downloads RevitLookup (github.com/lookup-foundation/Rev
 (github.com/pyrevitlabs/pyRevit) into these folders itself and checks them. Enscape you bring yourself:
 `./revit addins import enscape <file>` copies it to its place.
 
+<details>
+<summary>Files and folders</summary>
+
 | Add-in | Revit | File | Put it in |
 |---|---|---|---|
 | RevitLookup | 2020 | `RevitLookup-2020.0.0.3-SingleUser.msi` | `installers/addins/revitlookup/` |
@@ -52,6 +55,8 @@ For `./revit addins`. It downloads RevitLookup (github.com/lookup-foundation/Rev
 | MCP server for Revit (Python) | 2020 | `6ca46b3ea96a8f7cce9894cf865d8f19ca2c549d.tar.gz` (downloaded) | `installers/addins/python-mcp/` |
 | Revit MCP Server Write-Tools | 2027 | `PublicMcpServer.exe` | `installers/addins/publicmcpserver/` |
 | Revit MCP Server Experimental-Tools | 2027 | `PublicMcpServerExperimental.exe` | `installers/addins/publicmcpserver/` |
+
+</details>
 
 `./revit addins` installs Enscape only when you name it: `./revit addins <year> --only enscape --accept-eula enscape`
 (the Enscape installer accepts the Enscape EULA). Enscape comes from your Chaos account, System.ValueTuple from nuget.org.

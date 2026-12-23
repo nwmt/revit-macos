@@ -54,6 +54,7 @@ Each fact lives in one place. Other pages link to it instead of repeating it.
 | Issues of one version, with a one-line workaround | `versions/<year>.md` |
 | Problems by symptom, shared by versions, longer workarounds, how to report a problem | `docs/troubleshooting.md` |
 | Install steps and fixes per version | `docs/how-it-works.md`, one matrix |
+| How the app and `./revit` work together, the trackpad helper, opening files | `app/README.md` |
 | Microsoft components in the bottle and where each comes from | `docs/how-it-works.md` |
 | Speed numbers | `docs/benchmarks.md`; one sentence in the README |
 | Status scale | README |
@@ -62,7 +63,8 @@ Each fact lives in one place. Other pages link to it instead of repeating it.
 | MCP servers: what each turns on, install, connecting an AI assistant | `docs/mcp.md` |
 
 A version page has these sections, in this order: the status line, `## Works`, `## Known issues`, `## Not tested`,
-`## Notes` (only if needed).
+`## Notes` (only if needed). When `## Works` grows past about ten points, it keeps a short summary, and the test details
+go into a `<details>` block below it.
 
 Wording:
 
