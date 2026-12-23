@@ -299,7 +299,7 @@ check "RUN_DIR from install.sh is used" test -f "$R/logs/rvt2024-t/given/summary
 # TERM while a step runs Wine: the Wine program finishes, the run stops after that step, the lock is free
 reset; mkbottle rvt2024-t 2024 2024; teststeps; rule "t-slow" 0 "sleep 2; touch '$T/slow-done'"
 (cd / && exec "${SANDBOX_ENV[@]}" /bin/bash "$R/scripts/run-steps.sh" 2024 rvt2024-t t_slow t_ok) > "$T/out" 2>&1 &
-rs=$!; sleep 1; kill -TERM "$rs"; wait "$rs"; RC=$?; OUT="$(cat "$T/out")"
+rs=$!; wait_for 30 called "[t-slow]"; kill -TERM "$rs"; wait "$rs"; RC=$?; OUT="$(cat "$T/out")"
 expect "TERM stops the run with code 1" 1 "Stopped."
 check "TERM: the running Wine program finished" test -f "$T/slow-done"
 check "TERM: the next step did not run" test "$(tr '\n' ' ' < "$T/order")" = "t_slow "
@@ -334,16 +334,16 @@ check "run record: a step that reads the unpacked installer names its folder" \
   test "$(run_x rvt2024-t)" = "$(cd -P "$R/installers/extracted/revit2024" && pwd)"
 reset; mkbottle rvt2024-t 2024 2024; teststeps; rule "t-slow" 0 "sleep 2"
 (cd / && exec "${SANDBOX_ENV[@]}" /bin/bash "$R/scripts/run-steps.sh" 2024 rvt2024-t t_slow t_ok) > "$T/out" 2>&1 &
-rs=$!; sleep 1; kill -TERM "$rs"; wait "$rs"; RC=$?; OUT="$(cat "$T/out")"
+rs=$!; wait_for 30 called "[t-slow]"; kill -TERM "$rs"; wait "$rs"; RC=$?; OUT="$(cat "$T/out")"
 expect "run record: TERM still stops with code 1" 1 "Stopped."
 check "run record: TERM during a step is stopped" test "$(last_run rvt2024-t | cut -d' ' -f1-7)" = "steps 2024 stopped requested=t_slow,t_ok done=t_slow skipped= failed="
 # ./revit addins, Ctrl-C to the whole process group (python in the EXIT handler gets it too): one record, no noise.
 # The Wine program ignores it here, so the step it is in ends done
-reset; cp "$REPO/revit" "$REPO/install.sh" "$R/"; mkbottle rvt2024-t 2024 2024; teststeps; rule "t-slow" 0 "trap '' INT; sleep 2"
+reset; cp "$REPO/revit" "$REPO/install.sh" "$R/"; mkbottle rvt2024-t 2024 2024; teststeps; rule "t-slow" 0 "trap '' INT; touch '$T/slow-runs'; sleep 2"
 sed -i '' 's|^ADDIN_STEPS=.*|ADDIN_STEPS=(t_slow t_ok)|' "$R/scripts/profiles/2024.sh"
 (cd / && exec "${SANDBOX_ENV[@]}" /usr/bin/perl -e '$SIG{INT}="DEFAULT"; setpgrp(0,0); exec @ARGV' \
   /bin/bash "$R/revit" addins 2024 rvt2024-t) > "$T/out" 2>&1 &
-rs=$!; sleep 1; kill -INT -- "-$rs"; wait "$rs"; RC=$?; OUT="$(cat "$T/out")"
+rs=$!; wait_for 30 test -f "$T/slow-runs"; kill -INT -- "-$rs"; wait "$rs"; RC=$?; OUT="$(cat "$T/out")"
 expect "run record: supervised Ctrl-C still stops the run" 1 "Stopped."
 check "run record: ./revit addins and Ctrl-C: addins, stopped, the run id of ./revit" \
   test "$(last_run rvt2024-t | cut -d' ' -f1-7,13)" = "addins 2024 stopped requested=t_slow,t_ok done=t_slow skipped= failed= run_id=$(ls "$R/logs/runs")"
@@ -451,7 +451,7 @@ reset; mkbottle rvt2020-t 2020 2020; mkdist2020; mkdir -p "$R/installers/redist"
 rule "dotNetFx47.exe" 0 "sleep 2; touch '$T/net47-done'"; release_rule 0x70805
 (cd / && exec "${SANDBOX_ENV[@]}" /usr/bin/perl -e '$SIG{INT}="DEFAULT"; setpgrp(0,0); exec @ARGV' \
   /bin/bash "$R/scripts/run-steps.sh" 2020 rvt2020-t netfx vc) > "$T/out" 2>&1 &
-rs=$!; sleep 1; kill -INT -- "-$rs"; wait "$rs"; RC=$?; OUT="$(cat "$T/out")"
+rs=$!; wait_for 30 called "[C:\\dotNetFx47.exe] [/q]"; kill -INT -- "-$rs"; wait "$rs"; RC=$?; OUT="$(cat "$T/out")"
 expect "Ctrl-C during netfx stops the run" 1 "Stopped."
 check "Ctrl-C during netfx: the installer finished" test -f "$T/net47-done"
 check "Ctrl-C during netfx: Windows 10 again" test "$(grep -o 'winecfg\] \[-v\] \[[a-z0-9]*' "$CALLS" | tail -1)" = "winecfg] [-v] [win10"
@@ -462,7 +462,7 @@ touch "$R/installers/redist/dotNetFx40_Full_x86_x64.exe"; sed -i '' 's|^ADDIN_ST
 rule "dotNetFx47.exe" 0 "sleep 2; touch '$T/net47-done'"; release_rule 0x70805
 (cd / && exec "${SANDBOX_ENV[@]}" /usr/bin/perl -e '$SIG{INT}="DEFAULT"; setpgrp(0,0); exec @ARGV' \
   /bin/bash "$R/revit" addins 2020 rvt2020-t) > "$T/out" 2>&1 &
-rs=$!; sleep 1; kill -INT -- "-$rs"; wait "$rs"; RC=$?; OUT="$(cat "$T/out")"
+rs=$!; wait_for 30 called "[C:\\dotNetFx47.exe] [/q]"; kill -INT -- "-$rs"; wait "$rs"; RC=$?; OUT="$(cat "$T/out")"
 expect "supervised Ctrl-C during netfx stops the run" 1 "Stopped."
 check "supervised Ctrl-C during netfx: the installer finished" test -f "$T/net47-done"
 check "supervised Ctrl-C during netfx: Windows 10 again" test "$(grep -o 'winecfg\] \[-v\] \[[a-z0-9]*' "$CALLS" | tail -1)" = "winecfg] [-v] [win10"
