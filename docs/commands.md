@@ -64,14 +64,14 @@ Run them in Terminal, in the project folder. In a new Terminal window, first typ
 | `./revit points 2025` | List the bottle's restore points (`--clear old` keeps the newest, `--clear all` deletes all) |
 | `./revit remove 2025` | Delete Revit, its bottle and its apps |
 | `./revit find-installer ~/Downloads/Revit` | Say which Revit installer a folder holds |
-| `./revit link-installer 2025 ~/Downloads/Revit` | Install Revit 2025 from that folder instead of `installers/revit2025/` |
+| `./revit link-installer 2025 ~/Downloads/Revit` | Use that folder instead of `installers/revit2025/`; then run `./revit install 2025` |
 | `./revit cache` | Show or clear installer files |
 
 `rebuild`, `update` and `remove` show what they delete and ask you to type the year first.
 
 ## Settings
 
-`./revit set <year> <setting>`. The app has the same switches in each version's settings.
+`./revit set <year> <setting>`. The app has them too, except `extras` and `network`.
 
 | Setting | What it does | Revit |
 |---|---|---|
@@ -91,7 +91,8 @@ light or dark look once, at install: change it in Revit's Options, or pick it at
 
 `./revit open <file>` opens a file in the Revit it was saved in, or in that Revit if it is already running. It never
 upgrades a file: with no Revit of that year it opens nothing. `--copy-for 2027` opens a copy beside the file in a newer
-Revit; `--bottle <bottle>` picks a bottle.
+Revit; it refuses a file that uses worksharing: open that one in the newer Revit with **Detach from Central**.
+`--bottle <bottle>` picks a bottle.
 
 With Mac BIM Dock, a double click in Finder does the same. If the file's Revit is not on this Mac, the app says which
 one saved it and offers to add that Revit or to open a copy in a newer one. If another app opens Revit files on your
@@ -105,7 +106,8 @@ Mac: Get Info on a file, Open With, Mac BIM Dock, Change All.
   `./revit update 2025 --from <that folder>`. It shows what changes, keeps a restore point, unpacks the new installer
   and installs it, downloading what the installer names. Old installer files in `installers/revit2025` move to
   `installers/revit2025.old`. Roll back brings back the bottle, not the unpacked installer files.
-- `rebuild`, `update` and `remove` reset Revit's settings and add-ins in the bottle. Your projects in Documents stay.
+- `rebuild`, `update` and `remove` reset Revit's settings and add-ins in the bottle. Your projects in Documents
+  stay, unless the command says that Documents is not linked to your Mac: then copy them out first.
 
 ## Restore points
 

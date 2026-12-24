@@ -13,6 +13,7 @@ Autodesk files.
 | Revit | What to download | Put it in |
 |---|---|---|
 | 2020 | All 7 parts `Revit_2020_G1_Win_64bit_r3_dlm_00N_007.sfx.exe` (about 12.2 GB) | `installers/revit2020/` |
+| 2021 | All 6 parts `Revit_2021_r3_G1_Win_64bit_dlm_00N_006.sfx.exe` | `installers/revit2021/` |
 | 2023 | All 5 parts `Revit_2023_G1_Win_64bit_dlm_00N_005.sfx.exe` (about 8.3 GB) | `installers/revit2023/` |
 | 2024–2027 | `Create_Installer_RVT_<year>_…_WIN64.exe` (32 MB) | `installers/revit<year>/` |
 
@@ -25,7 +26,7 @@ Keep the file names as Autodesk gives them. Only the versions you install need t
 
 ## Extra files
 
-- **.NET Framework 4.0** (Revit 2020, 2023, 2024) and the **WebView2 runtime** (Revit 2024 and newer): `./revit install`
+- **.NET Framework 4.0** (Revit 2020, 2021, 2023, 2024) and the **WebView2 runtime** (Revit 2024 and newer): `./revit install`
   downloads them from Microsoft by itself, once (.NET 4.0 50 MB, WebView2 about 200 MB). WebView2 is always the newest build: delete
   `installers/redist/webview2/` to get a newer one with the next `./revit install`.
 
@@ -33,7 +34,7 @@ Keep the file names as Autodesk gives them. Only the versions you install need t
 
 For `./revit addins`. It downloads RevitLookup (github.com/lookup-foundation/RevitLookup) and pyRevit
 (github.com/pyrevitlabs/pyRevit) into these folders itself and checks them. Enscape you bring yourself:
-`./revit addins import enscape <file>` copies it to its place.
+`./revit addins import enscape <file>` copies it to its place. It takes only the exact files named below.
 
 <details>
 <summary>Files and folders</summary>
@@ -70,6 +71,7 @@ Approximate sizes:
 | Revit | Download | Unpacked | Bottle |
 |---|---:|---:|---:|
 | 2020 | 12 GB | 17 GB | 20–30 GB |
+| 2021 | not measured | not measured | not measured |
 | 2023 | 8.3 GB | 12.5 GB | 12 GB |
 | 2024 | 11 GB | 13 GB | 16 GB |
 | 2025 | 15 GB | 12 GB | 7 GB |
@@ -129,7 +131,7 @@ installers/
 │   ├── RVT_2027_NA_win_db_002_002.7z
 │   └── update/Revit_2027_3_0.exe                          downloaded
 ├── redist/
-│   ├── dotNetFx40_Full_x86_x64.exe                        downloaded; 2020, 2023, 2024
+│   ├── dotNetFx40_Full_x86_x64.exe                        downloaded; 2020, 2021, 2023, 2024
 │   ├── webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe   downloaded; 2024 and newer
 │   └── nuget/system.valuetuple.4.5.0.nupkg                Enscape, 2020
 ├── addins/                                                optional

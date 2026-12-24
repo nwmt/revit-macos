@@ -39,7 +39,8 @@ Prefer Terminal, or on macOS 26? See [Terminal](docs/commands.md).
   asks which app should open the link. Choose **Autodesk Sign-In (rvt2025-a)**, named after the bottle.
 
 Your files: the Documents folder in Revit is your Mac's Documents folder. Files saved anywhere else on the bottle's
-C: drive are deleted when the bottle is rebuilt or removed.
+C: drive are deleted when the bottle is rebuilt or removed. Before that the app shows what goes: if it says that
+Documents is not linked to your Mac, copy your files out first.
 
 ## Which versions work
 
