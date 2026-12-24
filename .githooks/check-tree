@@ -12,11 +12,12 @@ rc=0
 NAME_THEN_UTF8='\$[A-Za-z_][A-Za-z0-9_]*[^'$'\x01''-'$'\x7f'']'
 bad() { echo "$LABEL: $1" >&2; [ -n "${2:-}" ] && printf '%s\n' "$2" | head -10 | sed 's/^/  /' >&2; rc=1; }
 
-if [ -n "$REV" ]; then files="$(git ls-tree -r --name-only "$REV")"; else files="$(git ls-files --cached)"; fi
+if [ -n "$REV" ]; then files="$(git -c core.quotePath=true ls-tree -r --name-only "$REV")"; else files="$(git -c core.quotePath=true ls-files --cached)"; fi
 text="$(git grep -I --name-only -e '' "${SRC[@]}" | sed "s|^$REV:||")"
 
 while IFS= read -r f; do
   [ -z "$f" ] && continue
+  case "$f" in '"'*) bad "file name git has to quote (use plain letters, digits, spaces and .-_): $f"; continue ;; esac
   case "$f" in
     internal/*|logs/*|toolchain/*|build/*|dist/*) bad "private or generated path: $f" ;;
     installers/README.md|installers/CHECKSUMS.txt) ;;
@@ -27,12 +28,12 @@ while IFS= read -r f; do
     *.exe|*.msi|*.msp|*.msu|*.dll|*.sys|*.7z|*.zip|*.cab|*.iso|*.dmg|*.pkg|*.tar|*.gz|*.xz|*.lic|*.rvt|*.rfa|*.rte|*.log|*.dmp)
       bad "binary, installer or log file: $f" ;;
   esac
-  size="$(git cat-file -s "$PFX$f")"
+  size="$(git cat-file -s "$PFX$f")" || { bad "cannot read: $f"; continue; }
   [ "$size" -gt 1048576 ] && bad "file over 1 MB: $f ($size bytes)"
-  case "$lower" in
-    docs/images/*.png|docs/images/*.jpg) ;;
-    *) if [ "$size" -gt 0 ] && ! grep -qxF -- "$f" <<<"$text"; then bad "binary content: $f"; fi ;;
-  esac
+  case "$f" in docs/images/*/*) want="" ;; docs/images/*.png) want=89504e470d0a1a0a ;; docs/images/*.jpg) want=ffd8ff ;; *) want="" ;; esac
+  if [ -n "$want" ]; then
+    case "$(git cat-file blob "$PFX$f" | head -c 8 | xxd -p)" in "$want"*) ;; *) bad "not the picture its name says: $f" ;; esac
+  elif [ "$size" -gt 0 ] && ! grep -qxF -- "$f" <<<"$text"; then bad "binary content: $f"; fi
   case "$f" in *.sh|revit|.githooks/*|scripts/lib/cxwine) git show "$PFX$f" | bash -n 2>/dev/null || bad "bash syntax error: $f"
     # bash 3.2 in a UTF-8 locale reads a letter such as … after $name as part of the name: write ${name}…
     hits="$(git show "$PFX$f" | LC_ALL=C grep -nE "$NAME_THEN_UTF8")" && bad "\$name before a non-ASCII letter, use \${name}: $f" "$hits" ;;
