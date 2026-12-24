@@ -62,7 +62,7 @@ Documents is not linked to your Mac, copy your files out first.
 Worksharing works on Revit 2027 with the central model on the same Mac. Network drives, Autodesk Construction Cloud
 and the other versions are not tested.
 
-Tested on an Apple M5 MacBook (16 GB), macOS 26, CrossOver 26.3. Modeling takes about 1.3–2× as long as on a
+Tested on an Apple M5 MacBook (16 GB), macOS 27.3, CrossOver 26.3. Modeling takes about 1.3–2× as long as on a
 fast Windows PC ([benchmarks](docs/benchmarks.md)).
 
 ## More
