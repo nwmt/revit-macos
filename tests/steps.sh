@@ -33,6 +33,12 @@ called()     { grep -qF -- "$1" "$CALLS"; }
 not_called() { ! grep -qF -- "$1" "$CALLS"; }
 wait_for() { # $1 = seconds, rest = a command: until it succeeds
   local i; for i in $(seq 1 $(($1 * 10))); do "${@:2}" && return 0; sleep 0.1; done; return 1; }
+HOLD="for i in \$(seq 1 300); do [ -e '$T/go' ] && break; sleep 0.1; done"   # a rule's code: runs until signal_run lets it go
+signal_run() { # $1 = TERM (to $rs) or INT (to its process group), rest = a command that succeeds once the program holds
+  local to="$rs"; [ "$1" = TERM ] || to="-$rs"
+  wait_for 30 "${@:2}" || fail "the program to interrupt did not start" "${*:2}"
+  kill "-$1" -- "$to"; touch "$T/go"; wait "$rs"; RC=$?; OUT="$(cat "$T/out")"
+}
 
 reset() { # a fresh sandbox: the repo's scripts and tools, fake prebuilt shims, a fake CrossOver
   stop_bg; chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"
@@ -297,9 +303,9 @@ reset; mkbottle rvt2024-t 2024 2024; teststeps; mkdir -p "$R/logs/rvt2024-t/give
 STEP_ENV=(RUN_DIR="$R/logs/rvt2024-t/given"); run_steps 2024 rvt2024-t t_ok
 check "RUN_DIR from install.sh is used" test -f "$R/logs/rvt2024-t/given/summary.txt"
 # TERM while a step runs Wine: the Wine program finishes, the run stops after that step, the lock is free
-reset; mkbottle rvt2024-t 2024 2024; teststeps; rule "t-slow" 0 "sleep 2; touch '$T/slow-done'"
+reset; mkbottle rvt2024-t 2024 2024; teststeps; rule "t-slow" 0 "$HOLD; touch '$T/slow-done'"
 (cd / && exec "${SANDBOX_ENV[@]}" /bin/bash "$R/scripts/run-steps.sh" 2024 rvt2024-t t_slow t_ok) > "$T/out" 2>&1 &
-rs=$!; wait_for 30 called "[t-slow]"; kill -TERM "$rs"; wait "$rs"; RC=$?; OUT="$(cat "$T/out")"
+rs=$!; signal_run TERM called "[t-slow]"
 expect "TERM stops the run with code 1" 1 "Stopped."
 check "TERM: the running Wine program finished" test -f "$T/slow-done"
 check "TERM: the next step did not run" test "$(tr '\n' ' ' < "$T/order")" = "t_slow "
@@ -332,18 +338,18 @@ reset; mkbottle rvt2024-t 2024 2024; teststeps; mkdist 2024; rule "licensing.exe
 check "run record: a failed critical step is failed" test "$(last_run rvt2024-t | cut -d' ' -f1-7)" = "steps 2024 failed requested=licensing,t_ok done= skipped= failed=licensing"
 check "run record: a step that reads the unpacked installer names its folder" \
   test "$(run_x rvt2024-t)" = "$(cd -P "$R/installers/extracted/revit2024" && pwd)"
-reset; mkbottle rvt2024-t 2024 2024; teststeps; rule "t-slow" 0 "sleep 2"
+reset; mkbottle rvt2024-t 2024 2024; teststeps; rule "t-slow" 0 "$HOLD"
 (cd / && exec "${SANDBOX_ENV[@]}" /bin/bash "$R/scripts/run-steps.sh" 2024 rvt2024-t t_slow t_ok) > "$T/out" 2>&1 &
-rs=$!; wait_for 30 called "[t-slow]"; kill -TERM "$rs"; wait "$rs"; RC=$?; OUT="$(cat "$T/out")"
+rs=$!; signal_run TERM called "[t-slow]"
 expect "run record: TERM still stops with code 1" 1 "Stopped."
 check "run record: TERM during a step is stopped" test "$(last_run rvt2024-t | cut -d' ' -f1-7)" = "steps 2024 stopped requested=t_slow,t_ok done=t_slow skipped= failed="
 # ./revit addins, Ctrl-C to the whole process group (python in the EXIT handler gets it too): one record, no noise.
 # The Wine program ignores it here, so the step it is in ends done
-reset; cp "$REPO/revit" "$REPO/install.sh" "$R/"; mkbottle rvt2024-t 2024 2024; teststeps; rule "t-slow" 0 "trap '' INT; touch '$T/slow-runs'; sleep 2"
+reset; cp "$REPO/revit" "$REPO/install.sh" "$R/"; mkbottle rvt2024-t 2024 2024; teststeps; rule "t-slow" 0 "trap '' INT; touch '$T/slow-runs'; $HOLD"
 sed -i '' 's|^ADDIN_STEPS=.*|ADDIN_STEPS=(t_slow t_ok)|' "$R/scripts/profiles/2024.sh"
 (cd / && exec "${SANDBOX_ENV[@]}" /usr/bin/perl -e '$SIG{INT}="DEFAULT"; setpgrp(0,0); exec @ARGV' \
   /bin/bash "$R/revit" addins 2024 rvt2024-t) > "$T/out" 2>&1 &
-rs=$!; wait_for 30 test -f "$T/slow-runs"; kill -INT -- "-$rs"; wait "$rs"; RC=$?; OUT="$(cat "$T/out")"
+rs=$!; signal_run INT test -f "$T/slow-runs"
 expect "run record: supervised Ctrl-C still stops the run" 1 "Stopped."
 check "run record: ./revit addins and Ctrl-C: addins, stopped, the run id of ./revit" \
   test "$(last_run rvt2024-t | cut -d' ' -f1-7,13)" = "addins 2024 stopped requested=t_slow,t_ok done=t_slow skipped= failed= run_id=$(ls "$R/logs/runs")"
@@ -448,10 +454,10 @@ expect "netfx (2024): .NET Framework 4.8" 0 ""; check "netfx (2024): the install
 # installer finishes, the bottle is back on Windows 10, the run stops. perl gives the runner its own group and the
 # default SIGINT (a background job of this script would get it ignored)
 reset; mkbottle rvt2020-t 2020 2020; mkdist2020; mkdir -p "$R/installers/redist"; touch "$R/installers/redist/dotNetFx40_Full_x86_x64.exe"
-rule "dotNetFx47.exe" 0 "sleep 2; touch '$T/net47-done'"; release_rule 0x70805
+rule "dotNetFx47.exe" 0 "$HOLD; touch '$T/net47-done'"; release_rule 0x70805
 (cd / && exec "${SANDBOX_ENV[@]}" /usr/bin/perl -e '$SIG{INT}="DEFAULT"; setpgrp(0,0); exec @ARGV' \
   /bin/bash "$R/scripts/run-steps.sh" 2020 rvt2020-t netfx vc) > "$T/out" 2>&1 &
-rs=$!; wait_for 30 called "[C:\\dotNetFx47.exe] [/q]"; kill -INT -- "-$rs"; wait "$rs"; RC=$?; OUT="$(cat "$T/out")"
+rs=$!; signal_run INT called "[C:\\dotNetFx47.exe] [/q]"
 expect "Ctrl-C during netfx stops the run" 1 "Stopped."
 check "Ctrl-C during netfx: the installer finished" test -f "$T/net47-done"
 check "Ctrl-C during netfx: Windows 10 again" test "$(grep -o 'winecfg\] \[-v\] \[[a-z0-9]*' "$CALLS" | tail -1)" = "winecfg] [-v] [win10"
@@ -459,10 +465,10 @@ check "Ctrl-C during netfx: vc did not run" not_called "vc10x86"
 # a failure while the bottle is Windows XP x64: the step fails and still puts Windows 10 back
 reset; cp "$REPO/revit" "$REPO/install.sh" "$R/"; mkbottle rvt2020-t 2020 2020; mkdist2020; mkdir -p "$R/installers/redist"
 touch "$R/installers/redist/dotNetFx40_Full_x86_x64.exe"; sed -i '' 's|^ADDIN_STEPS=.*|ADDIN_STEPS=(netfx vc)|' "$R/scripts/profiles/2020.sh"
-rule "dotNetFx47.exe" 0 "sleep 2; touch '$T/net47-done'"; release_rule 0x70805
+rule "dotNetFx47.exe" 0 "$HOLD; touch '$T/net47-done'"; release_rule 0x70805
 (cd / && exec "${SANDBOX_ENV[@]}" /usr/bin/perl -e '$SIG{INT}="DEFAULT"; setpgrp(0,0); exec @ARGV' \
   /bin/bash "$R/revit" addins 2020 rvt2020-t) > "$T/out" 2>&1 &
-rs=$!; wait_for 30 called "[C:\\dotNetFx47.exe] [/q]"; kill -INT -- "-$rs"; wait "$rs"; RC=$?; OUT="$(cat "$T/out")"
+rs=$!; signal_run INT called "[C:\\dotNetFx47.exe] [/q]"
 expect "supervised Ctrl-C during netfx stops the run" 1 "Stopped."
 check "supervised Ctrl-C during netfx: the installer finished" test -f "$T/net47-done"
 check "supervised Ctrl-C during netfx: Windows 10 again" test "$(grep -o 'winecfg\] \[-v\] \[[a-z0-9]*' "$CALLS" | tail -1)" = "winecfg] [-v] [win10"
