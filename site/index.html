@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revit on your Mac: @APP_NAME@</title>
+<meta name="description" content="Run Autodesk Revit for Windows on an Apple Silicon Mac. No virtual machine, no Windows installation.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Revit on your Mac">
+<meta property="og:description" content="Run Autodesk Revit for Windows on an Apple Silicon Mac. No virtual machine, no Windows installation.">
+<meta property="og:url" content="@SITE_URL@/">
+<meta property="og:image" content="@SITE_URL@/revit-2027-on-mac.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light;
+  --ink: #1d1d1f;
+  --soft-ink: #63636a;
+  --accent: #0a66e0;
+  --accent-down: #0855bd;
+  --panel: #f3f4f6;
+  --line: #e4e5e9;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: #fff;
+  color: var(--ink);
+  font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.page { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+h1, h2, h3, p, ol, ul { margin: 0; }
+
+.top { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 20px 0; font-size: 15px; }
+.top strong { font-weight: 600; }
+.top nav { display: flex; gap: 24px; }
+.top a { color: var(--soft-ink); }
+
+.hero { text-align: center; padding: 72px 0 56px; }
+.hero h1 { font-size: clamp(44px, 8vw, 80px); line-height: 1.02; letter-spacing: -.035em; font-weight: 700; text-wrap: balance; }
+.hero .lead { max-width: 540px; margin: 20px auto 32px; font-size: clamp(19px, 2.4vw, 22px); line-height: 1.4; color: var(--soft-ink); text-wrap: balance; }
+.hero .note { margin-top: 18px; font-size: 14px; color: var(--soft-ink); }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+.button {
+  display: inline-block; border: 0; border-radius: 999px; padding: 13px 24px;
+  font: inherit; font-weight: 600; cursor: pointer; background: var(--panel); color: var(--ink);
+}
+.button:hover { background: var(--line); text-decoration: none; }
+.button:focus-visible { border-radius: 999px; }
+.button.primary { background: var(--accent); color: #fff; }
+.button.primary:hover { background: var(--accent-down); }
+
+.shot { display: block; width: 100%; height: auto; border-radius: 14px; }
+
+.why { display: grid; grid-template-columns: 1fr 1fr; gap: 44px 64px; padding: 80px 0; }
+.why h2 { font-size: 24px; line-height: 1.25; letter-spacing: -.015em; font-weight: 600; margin-bottom: 6px; }
+.why p { color: var(--soft-ink); max-width: 44ch; }
+
+.part { display: grid; grid-template-columns: 1fr 2fr; gap: 24px 64px; border-top: 1px solid var(--line); padding: 56px 0; scroll-margin-top: 16px; }
+.part > h2 { font-size: 28px; line-height: 1.2; letter-spacing: -.02em; font-weight: 600; text-wrap: balance; }
+.part ol, .part ul { padding-left: 1.3em; display: grid; gap: 14px; }
+.part li::marker { color: var(--soft-ink); }
+.part p + p, .part ol + p, .part ul + p { margin-top: 18px; }
+.quiet { color: var(--soft-ink); }
+
+.prompt { background: var(--panel); border-radius: 18px; padding: 24px; margin-top: 20px; }
+.prompt p { margin-bottom: 20px; }
+
+footer { border-top: 1px solid var(--line); padding: 28px 0 56px; font-size: 14px; color: var(--soft-ink); }
+footer p { max-width: 80ch; }
+footer p + p { margin-top: 8px; }
+
+@media (max-width: 720px) {
+  .page { padding: 0 18px; }
+  .hero { padding: 44px 0 40px; }
+  .shot { border-radius: 8px; }
+  .why { grid-template-columns: 1fr; gap: 32px; padding: 52px 0; }
+  .part { grid-template-columns: 1fr; padding: 40px 0; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="page">
+
+<header class="top">
+  <strong>@APP_NAME@</strong>
+  <nav>
+    <a href="#install">Install</a>
+    <a href="https://github.com/@APP_REPO@">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero">
+  <h1>Revit on your Mac</h1>
+  <p class="lead">Run Autodesk Revit for Windows on Apple Silicon. No virtual machine, no Windows installation.</p>
+  <div class="actions">
+    <a class="button primary" href="@DMG_URL@">Download for Mac</a>
+    <a class="button" href="#agent">Ask your AI agent</a>
+  </div>
+  <p class="note">Free and open source. You need CrossOver and your own Revit license.</p>
+</section>
+
+<img class="shot" src="revit-2027-on-mac.jpg" width="2000" height="1299"
+  alt="Revit 2027 on a Mac with Autodesk's Snowdon Towers sample open in a 3D view">
+
+<section class="why">
+  <div>
+    <h2>Next to your other apps</h2>
+    <p>Start Revit like any Mac app. Double-click a project in Finder, and it opens in the Revit version that saved it.</p>
+  </div>
+  <div>
+    <h2>Trackpad, Retina, Cmd keys</h2>
+    <p>Pan, orbit and zoom with your fingers: turn the gestures on in the app's settings. Text is sharp, and Cmd shortcuts
+      work. For Revit 2020 and 2027.</p>
+  </div>
+  <div>
+    <h2>Your add-ins</h2>
+    <p>pyRevit and RevitLookup install from the app, for Revit 2020 and 2023–2027. Enscape runs with 2020 and 2027.</p>
+  </div>
+  <div>
+    <h2>AI inside your model</h2>
+    <p>Connect Claude, Cursor or another assistant to the open project. It reads the model and changes it only if you
+      allow that. <a href="@DOCS@/docs/mcp.md">How it works</a></p>
+  </div>
+</section>
+
+<section class="part" id="need">
+  <h2>What you need</h2>
+  <div>
+    <ul>
+      <li>A Mac with Apple Silicon (M1 or newer), macOS @MACOS@ and up to 60 GB of free space.</li>
+      <li><a href="https://www.codeweavers.com/crossover">CrossOver</a>, the app that runs Windows programs on a Mac. It is
+        paid, with a free trial.</li>
+      <li>Your Revit license and the installer from your Autodesk Account
+        (<a href="@DOCS@/installers/README.md#revit-installer">which file</a>).</li>
+    </ul>
+    <p class="quiet">Revit 2020, 2021 and 2023–2027 run. See <a href="@DOCS@/README.md#which-versions-work">what works in each
+      version</a>. Modeling takes about 1.3–2× as long as on a fast Windows PC.</p>
+  </div>
+</section>
+
+<section class="part" id="install">
+  <h2>Install it yourself</h2>
+  <div>
+    <ol>
+      <li><a href="@DMG_URL@">Download @APP_NAME@</a>, open the file and drag the app to Applications.</li>
+      <li>Start the app. The first time macOS refuses, because Apple has not signed the app yet: open System Settings,
+        then Privacy &amp; Security, and choose <b>Open Anyway</b>.</li>
+      <li>Choose <b>Add Revit version</b> and the folder with your Revit installer. The app checks your Mac and does the
+        rest.</li>
+    </ol>
+    <p class="quiet">It takes 10–30 minutes, plus a download of 11–15 GB for Revit 2024 and newer.</p>
+  </div>
+</section>
+
+<section class="part" id="agent">
+  <h2>Or ask your AI agent</h2>
+  <div>
+    <p>Give this to Claude Code, Codex or another agent that can use Terminal on your Mac. It does the work and asks when
+      it needs you.</p>
+    <div class="prompt">
+      <p id="prompt">Install Autodesk Revit on this Mac with https://github.com/@APP_REPO@. First read README.md and
+        docs/commands.md there, and use the Terminal way. Ask me which Revit year I want. Run ./revit check before
+        ./revit install, and fix what it reports. Stop and tell me what to do when you need me: my Mac password,
+        CrossOver, the Revit installer from my Autodesk Account, the Autodesk sign-in. At the end run ./revit doctor and
+        tell me what it says.</p>
+      <button class="button primary" id="copy" type="button" aria-live="polite">Copy the prompt</button>
+    </div>
+  </div>
+</section>
+
+<section class="part" id="terminal">
+  <h2>Prefer Terminal?</h2>
+  <div>
+    <p>Everything the app does is also a command, such as <code>./revit install 2027</code>. You can type it, script it or
+      leave it to an agent. It works on macOS 26 too.</p>
+    <p><a href="@DOCS@/docs/commands.md">All commands</a></p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p><a href="https://github.com/@APP_REPO@">Source on GitHub</a> under the MIT license.
+    <a href="@DOCS@/docs/troubleshooting.md">Something broke?</a></p>
+  <p>An independent project, not affiliated with Autodesk. Autodesk does not support Revit on macOS. Autodesk and Revit
+    are trademarks of Autodesk, Inc.</p>
+</footer>
+
+</div>
+<script>
+const button = document.getElementById("copy");
+const prompt = document.getElementById("prompt");
+button.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(prompt.textContent.trim().replace(/\s+/g, " "));
+    button.textContent = "Copied";
+  } catch {
+    getSelection().selectAllChildren(prompt);
+    button.textContent = "Press Cmd+C";
+  }
+  setTimeout(() => { button.textContent = "Copy the prompt"; }, 2500);
+});
+</script>
+</body>
+</html>

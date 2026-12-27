@@ -62,6 +62,7 @@ Each fact lives in one place. Other pages link to it instead of repeating it.
 | What `./revit test` checks | CONTRIBUTING (Test reports) |
 | The run record in a bottle | `docs/how-it-works.md` |
 | MCP servers: what each turns on, install, connecting an AI assistant | `docs/mcp.md` |
+| Project page | `site/index.html`: a short copy of the README for new users; change both together. When the app gets signed, remove its **Open Anyway** step too |
 
 A version page has these sections, in this order: the status line, `## Works`, `## Known issues`, `## Not tested`,
 `## Notes` (only if needed). When `## Works` grows past about ten points, it keeps a short summary, and the test details

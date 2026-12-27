@@ -15,6 +15,7 @@ tools/              our shims in tools/shims/<name>/ (C, llvm-mingw; built by sc
                     helpers; users get the shims prebuilt (scripts/get-shims.sh)
 versions/<year>.md  status, what works, known issues for one Revit version
 docs/               troubleshooting, how it works
+site/               the project page on GitHub Pages: index.html, built by site/build.sh, published by .github/workflows/pages.yml
 installers/         user-supplied installers and runtimes (gitignored except README and checksums)
 app/                the menu bar app: AppCore (models, engine client) and AppMain (SwiftUI) in Sources/, its tests in
                     Tests/ (app/test.sh); the scripts that fetch its tools (pinned in app/tools.sh), assemble, sign and
