@@ -115,7 +115,7 @@ footer p + p { margin-top: 8px; }
   <div>
     <h2>Next to your other apps</h2>
     <p>Start Revit like any Mac app. Double-click a project in Finder, and the app opens it in the
-      Revit version that saved it.</p>
+      Revit version that saved it, if you have that version.</p>
   </div>
   <div>
     <h2>Trackpad, Retina, Cmd keys</h2>
@@ -172,11 +172,12 @@ footer p + p { margin-top: 8px; }
     <div class="prompt">
       <p id="prompt">Install Autodesk Revit on this Mac with https://github.com/@APP_REPO@. Read README.md,
         docs/commands.md and installers/README.md there and follow the Terminal way. Ask me which Revit year I want. Run
-        ./revit check &lt;year&gt; and explain what it reports, then run ./revit install &lt;year&gt;. The install can take
-        an hour or more, so run it in a way that does not time out. Ask me before you change system settings, accept a
-        license or delete anything. I type passwords myself, and I bring CrossOver and the Revit installer from my
-        Autodesk Account. Then guide me through the first launch and the sign-in. When I confirm that Revit opens, run
-        ./revit doctor &lt;year&gt; and tell me what it says.</p>
+        ./revit check &lt;year&gt;, explain what it reports and fix what is missing with my approval. When it says ready, ask
+        me to accept Autodesk's license, because the installer accepts it for me, then run ./revit install &lt;year&gt;. It
+        can take an hour or more, so run it in a way that does not time out. Ask me before you change system settings,
+        accept any other license or delete anything. I type passwords myself, and I bring CrossOver and the Revit
+        installer from my Autodesk Account. Then guide me through the first launch and the sign-in. When I confirm that
+        Revit opens, run ./revit doctor &lt;year&gt; and tell me what it says.</p>
       <button class="button primary" id="copy" type="button" aria-live="polite">Copy the prompt</button>
     </div>
   </div>
