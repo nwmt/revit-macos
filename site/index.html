@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Revit on your Mac: @APP_NAME@</title>
-<meta name="description" content="Run Autodesk Revit for Windows on an Apple Silicon Mac. No virtual machine, no Windows installation.">
+<meta name="description" content="@APP_NAME@ runs Autodesk Revit for Windows on an Apple Silicon Mac with CrossOver. An independent open source project.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Revit on your Mac">
-<meta property="og:description" content="Run Autodesk Revit for Windows on an Apple Silicon Mac. No virtual machine, no Windows installation.">
+<meta property="og:title" content="Revit on your Mac: @APP_NAME@">
+<meta property="og:description" content="@APP_NAME@ runs Autodesk Revit for Windows on an Apple Silicon Mac with CrossOver. An independent open source project.">
 <meta property="og:url" content="@SITE_URL@/">
 <meta property="og:image" content="@SITE_URL@/revit-2027-on-mac.jpg">
 <meta name="twitter:card" content="summary_large_image">
@@ -33,7 +33,7 @@ body {
 }
 .page { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
 a { color: var(--accent); text-decoration: none; }
-a:hover { text-decoration: underline; text-underline-offset: 3px; }
+a:hover, li a, p a { text-decoration: underline; text-underline-offset: 3px; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
 h1, h2, h3, p, ol, ul { margin: 0; }
 
@@ -105,7 +105,7 @@ footer p + p { margin-top: 8px; }
     <a class="button primary" href="@DMG_URL@">Download for Mac</a>
     <a class="button" href="#agent">Ask your AI agent</a>
   </div>
-  <p class="note">Free and open source. You need CrossOver and your own Revit license.</p>
+  <p class="note">The app is free and open source. You need CrossOver and your own Revit license.</p>
 </section>
 
 <img class="shot" src="revit-2027-on-mac.jpg" width="2000" height="1299"
@@ -114,21 +114,23 @@ footer p + p { margin-top: 8px; }
 <section class="why">
   <div>
     <h2>Next to your other apps</h2>
-    <p>Start Revit like any Mac app. Double-click a project in Finder, and it opens in the Revit version that saved it.</p>
+    <p>Start Revit like any Mac app. Double-click a project in Finder, and the app opens it in the
+      Revit version that saved it.</p>
   </div>
   <div>
     <h2>Trackpad, Retina, Cmd keys</h2>
-    <p>Pan, orbit and zoom with your fingers: turn the gestures on in the app's settings. Text is sharp, and Cmd shortcuts
-      work. For Revit 2020 and 2027.</p>
+    <p>Two fingers pan, with Shift they orbit, a pinch zooms: turn the gestures on in the app's settings. Text is sharp,
+      and Cmd shortcuts work. For Revit 2020 and 2027.</p>
   </div>
   <div>
     <h2>Your add-ins</h2>
-    <p>pyRevit and RevitLookup install from the app, for Revit 2020 and 2023–2027. Enscape runs with 2020 and 2027.</p>
+    <p>pyRevit and RevitLookup install from the app, for Revit 2020 and 2023–2027. With your own
+      installer, Enscape runs in 2020 and 2027.</p>
   </div>
   <div>
     <h2>AI inside your model</h2>
-    <p>Connect Claude, Cursor or another assistant to the open project. It reads the model and changes it only if you
-      allow that. <a href="@DOCS@/docs/mcp.md">How it works</a></p>
+    <p>Connect Claude, Cursor or another assistant to Revit 2020 or 2023–2027. It sees the open model and changes it only
+      if you allow that. What it reads goes to its provider. <a href="@DOCS@/docs/mcp.md">How to connect</a></p>
   </div>
 </section>
 
@@ -143,7 +145,7 @@ footer p + p { margin-top: 8px; }
         (<a href="@DOCS@/installers/README.md#revit-installer">which file</a>).</li>
     </ul>
     <p class="quiet">Revit 2020, 2021 and 2023–2027 run. See <a href="@DOCS@/README.md#which-versions-work">what works in each
-      version</a>. Modeling takes about 1.3–2× as long as on a fast Windows PC.</p>
+      version</a>. On an M5 MacBook, modeling takes about 1.3–2× as long as on a fast Windows PC.</p>
   </div>
 </section>
 
@@ -152,10 +154,11 @@ footer p + p { margin-top: 8px; }
   <div>
     <ol>
       <li><a href="@DMG_URL@">Download @APP_NAME@</a>, open the file and drag the app to Applications.</li>
-      <li>Start the app. The first time macOS refuses, because Apple has not signed the app yet: open System Settings,
-        then Privacy &amp; Security, and choose <b>Open Anyway</b>.</li>
-      <li>Choose <b>Add Revit version</b> and the folder with your Revit installer. The app checks your Mac and does the
-        rest.</li>
+      <li>Start the app. The first time macOS refuses, because the app has no Apple developer signature yet: open
+        System Settings, then Privacy &amp; Security, and choose <b>Open Anyway</b>.</li>
+      <li>Choose <b>Add Revit version</b>. The app helps with Rosetta and CrossOver if they are missing and asks for the
+        folder with your Revit installer. Press <b>Check</b>, then <b>Install Revit</b>.</li>
+      <li>Open Revit and sign in to Autodesk (<a href="@DOCS@/README.md#first-launch">first launch</a>).</li>
     </ol>
     <p class="quiet">It takes 10–30 minutes, plus a download of 11–15 GB for Revit 2024 and newer.</p>
   </div>
@@ -167,11 +170,13 @@ footer p + p { margin-top: 8px; }
     <p>Give this to Claude Code, Codex or another agent that can use Terminal on your Mac. It does the work and asks when
       it needs you.</p>
     <div class="prompt">
-      <p id="prompt">Install Autodesk Revit on this Mac with https://github.com/@APP_REPO@. First read README.md and
-        docs/commands.md there, and use the Terminal way. Ask me which Revit year I want. Run ./revit check before
-        ./revit install, and fix what it reports. Stop and tell me what to do when you need me: my Mac password,
-        CrossOver, the Revit installer from my Autodesk Account, the Autodesk sign-in. At the end run ./revit doctor and
-        tell me what it says.</p>
+      <p id="prompt">Install Autodesk Revit on this Mac with https://github.com/@APP_REPO@. Read README.md,
+        docs/commands.md and installers/README.md there and follow the Terminal way. Ask me which Revit year I want. Run
+        ./revit check &lt;year&gt; and explain what it reports, then run ./revit install &lt;year&gt;. The install can take
+        an hour or more, so run it in a way that does not time out. Ask me before you change system settings, accept a
+        license or delete anything. I type passwords myself, and I bring CrossOver and the Revit installer from my
+        Autodesk Account. Then guide me through the first launch and the sign-in. When I confirm that Revit opens, run
+        ./revit doctor &lt;year&gt; and tell me what it says.</p>
       <button class="button primary" id="copy" type="button" aria-live="polite">Copy the prompt</button>
     </div>
   </div>
@@ -180,8 +185,8 @@ footer p + p { margin-top: 8px; }
 <section class="part" id="terminal">
   <h2>Prefer Terminal?</h2>
   <div>
-    <p>Everything the app does is also a command, such as <code>./revit install 2027</code>. You can type it, script it or
-      leave it to an agent. It works on macOS 26 too.</p>
+    <p>You can also install and manage Revit with commands, such as <code>./revit install 2027</code>. Type them, script
+      them or leave them to an agent. They work on macOS 26 too.</p>
     <p><a href="@DOCS@/docs/commands.md">All commands</a></p>
   </div>
 </section>
@@ -198,15 +203,17 @@ footer p + p { margin-top: 8px; }
 <script>
 const button = document.getElementById("copy");
 const prompt = document.getElementById("prompt");
+let reset;
 button.addEventListener("click", async () => {
+  clearTimeout(reset);
   try {
     await navigator.clipboard.writeText(prompt.textContent.trim().replace(/\s+/g, " "));
     button.textContent = "Copied";
+    reset = setTimeout(() => { button.textContent = "Copy the prompt"; }, 2500);
   } catch {
     getSelection().selectAllChildren(prompt);
-    button.textContent = "Press Cmd+C";
+    button.textContent = "Selected: now copy it";
   }
-  setTimeout(() => { button.textContent = "Copy the prompt"; }, 2500);
 });
 </script>
 </body>
