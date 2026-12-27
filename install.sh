@@ -157,6 +157,9 @@ action_argv() { # $1 = action → A=(script, arguments), the script relative to 
     apps)       A=(scripts/make-apps.sh "$YEAR" "$BOTTLE") ;;
   esac
 }
+echo
+echo "License: the install accepts Autodesk's license agreement for Revit on your behalf."
+echo "Read Autodesk's terms first: https://www.autodesk.com/company/terms-of-use/en/general-terms"
 echo; echo "Plan:"; i=1
 for a in "${PLAN[@]}"; do action_argv "$a"; echo "  $i. ${A[*]}"; i=$((i + 1)); done
 echo "Steps: ${STEPS[*]}"

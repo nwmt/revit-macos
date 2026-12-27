@@ -16,7 +16,8 @@ New here? The [project page](https://nwmt.github.io/revit-macos/) is a short int
   ([sizes](installers/README.md#disk-space)).
 - [CrossOver](https://www.codeweavers.com/crossover). It is paid, with a free trial.
 - Your own Revit license and installer from your Autodesk Account
-  ([which file](installers/README.md#revit-installer)).
+  ([which file](installers/README.md#revit-installer)). Installing Revit accepts Autodesk's license agreement on your
+  behalf: read [Autodesk's terms](https://www.autodesk.com/company/terms-of-use/en/general-terms) first.
 
 ## Install
 

@@ -30,7 +30,10 @@ reset() {
 # ---- snapshots ----
 for y in 2020 2021 2023 2024 2025 2026 2027; do
   reset
-  out="$(cd / && env "${CLEAN_ENV[@]}" HOME="$H" REVIT_CX="$T/no-crossover" /bin/bash "$R/revit" check "$y" 2>&1 | sed -n '/^Plan:/,$p')"
+  all="$(cd / && env "${CLEAN_ENV[@]}" HOME="$H" REVIT_CX="$T/no-crossover" /bin/bash "$R/revit" check "$y" 2>&1)"
+  out="$(sed -n '/^Plan:/,$p' <<<"$all")"
+  sed '/^Plan:/,$d' <<<"$all" | grep -qF "accepts Autodesk's license agreement" && ok "license notice before the plan $y" \
+    || fail "license notice before the plan $y" "$all"
   if [ "${UPDATE:-0}" = 1 ]; then printf '%s\n' "$out" > "$REPO/tests/plans/$y.txt"; ok "plan $y written"
   elif [ "$out" = "$(cat "$REPO/tests/plans/$y.txt")" ]; then ok "plan $y"
   else fail "plan $y" "$(diff <(printf '%s\n' "$out") "$REPO/tests/plans/$y.txt")"; fi

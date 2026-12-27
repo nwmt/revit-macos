@@ -110,6 +110,8 @@ struct AddVersionSheet: View {
                      : "Revit \(String(i.year)) goes into bottle \(wizard.bottleName). The rest of the installer downloads during the install.")
                     .fixedSize(horizontal: false, vertical: true)
             }
+            Text("By choosing Install Revit, you accept Autodesk's license agreement for Revit. Read [Autodesk's terms](https://www.autodesk.com/company/terms-of-use/en/general-terms) first.")
+                .fixedSize(horizontal: false, vertical: true)
             if case .waiting = wizard.state(.install), let b = wizard.busyText { Text("Busy: \(b)").foregroundStyle(.secondary) }
             if let e = installError { Text(e).foregroundStyle(.red).textSelection(.enabled) }
         }
