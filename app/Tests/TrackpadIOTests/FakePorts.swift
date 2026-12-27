@@ -87,8 +87,9 @@ final class FakeClient: HelperClient, @unchecked Sendable {
 
 final class FakeClock: ClockPort, @unchecked Sendable {
     var t = 1000.0, slept: [Double] = []
+    var onSleep: (() -> Void)?
     func now() -> Double { t }
-    func sleep(_ s: Double) async { slept.append(s); t += s }
+    func sleep(_ s: Double) async { slept.append(s); t += s; onSleep?() }
 }
 
 @MainActor struct World {

@@ -174,6 +174,19 @@ import TrackpadState
     #expect(dl.restarts == 1); #expect(v.clock.slept == [1])
 }
 
+@MainActor @Test(arguments: [ClientStatus.starting, .retryLater, .notReady("no hello")])
+func displaysWaitForAHittestThatIsNotUpYet(_ slow: ClientStatus) async {
+    let w = World(); w.revit(500); let c = w.coordinator()
+    await c.start()
+    let cl = w.clients.made["rvt2027-a"]!
+    var next: [ClientStatus] = [slow, slow, .notReady("unknown display layout"), slow, .ready(scale: 2)]
+    w.clock.onSleep = { if !next.isEmpty { cl.status = next.removeFirst() } }
+    await c.displaysChanged()
+    #expect(cl.restarts == 2)
+    #expect(w.clock.slept.count == 5)
+    #expect(w.state.states.last?.bottles["rvt2027-a"] == BottleState(ready: true, error: nil))
+}
+
 @MainActor @Test func tapDisabledSixTimesError() async {
     let w = World(); w.revit(500); let c = w.coordinator()
     await c.start()

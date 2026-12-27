@@ -164,19 +164,33 @@ final class UnionBox: @unchecked Sendable {
     }
 
     /// The screens changed: no gesture goes on, every hittest starts again and must agree with the new screens; while
-    /// one does not ("unknown display layout"), it is asked again every second, ten times.
+    /// one does not ("unknown display layout"), it is asked again every second, ten times. One still on its way to an
+    /// answer (it can take seconds after a wake) is waited for: it may be the one that does not agree.
     public func displaysChanged() async {
         await ports.tap.cancel(.displays)
         union.value = ports.display.union()
         for v in bottles.values { v.client.restart() }
-        for _ in 0..<TrackpadConstants.displayRetries {
+        var retries = 0
+        while retries < TrackpadConstants.displayRetries {
             await ports.clock.sleep(TrackpadConstants.displayRetry)
-            let waiting = bottles.values.filter { $0.client.status == .notReady("unknown display layout") }
-            if waiting.isEmpty { break }
             union.value = ports.display.union()
-            for v in waiting { v.client.restart() }
+            let clients = bottles.values.map(\.client)
+            let mismatched = clients.filter { $0.status == .notReady("unknown display layout") }
+            if mismatched.isEmpty {
+                if clients.allSatisfy({ Self.settled($0.status) }) { break }
+                continue
+            }
+            retries += 1
+            for c in mismatched { c.restart() }
         }
         await refreshBottles()
+    }
+
+    private static func settled(_ s: ClientStatus) -> Bool {
+        switch s {
+        case .ready, .failed, .stopped: return true
+        case .starting, .notReady, .retryLater: return false
+        }
     }
 
     /// macOS turned the tap off (a slow callback, or secure input); the tap's thread has turned it on again. Too often:
