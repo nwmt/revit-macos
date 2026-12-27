@@ -46,9 +46,8 @@ struct MacPermissionResetter: PermissionResetter {
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil"); p.arguments = ["reset", "Accessibility", bundleID]
                 p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
-                guard (try? p.run()) != nil else { cont.resume(returning: false); return }
-                p.waitUntilExit()
-                cont.resume(returning: p.terminationStatus == 0)
+                guard let status = try? p.runForStatus() else { cont.resume(returning: false); return }
+                cont.resume(returning: status() == 0)
             }
         }
     }

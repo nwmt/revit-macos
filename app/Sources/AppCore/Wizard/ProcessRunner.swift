@@ -27,10 +27,10 @@ public enum ProcessRunner {
                 p.standardInput = FileHandle.nullDevice
                 let err = Pipe()
                 if let handle { p.standardOutput = handle; p.standardError = handle } else { p.standardOutput = FileHandle.nullDevice; p.standardError = err }
-                do { try p.run() } catch { cont.resume(throwing: error); return }
+                let status: @Sendable () -> Int32
+                do { status = try p.runForStatus() } catch { cont.resume(throwing: error); return }
                 let e = handle == nil ? err.fileHandleForReading.readDataToEndOfFile() : Data()
-                p.waitUntilExit()
-                cont.resume(returning: (p.terminationStatus, String(decoding: e, as: UTF8.self)))
+                cont.resume(returning: (status(), String(decoding: e, as: UTF8.self)))
             }
         }
     }

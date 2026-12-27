@@ -31,14 +31,15 @@ public final class ProcessEngine: EngineClient, Sendable {
                 p.standardInput = FileHandle.nullDevice
                 let out = Pipe(), err = Pipe()
                 p.standardOutput = out; p.standardError = err
-                do { try p.run() } catch { cont.resume(throwing: error); return }
+                let status: @Sendable () -> Int32
+                do { status = try p.runForStatus() } catch { cont.resume(throwing: error); return }
                 // both pipes at once: a full stderr pipe must not block a reader waiting on stdout
                 let o = Collected(), e = Collected()
                 let g = DispatchGroup()
                 g.enter(); DispatchQueue.global().async { o.data = out.fileHandleForReading.readDataToEndOfFile(); g.leave() }
                 g.enter(); DispatchQueue.global().async { e.data = err.fileHandleForReading.readDataToEndOfFile(); g.leave() }
-                g.wait(); p.waitUntilExit()
-                cont.resume(returning: EngineOutput(stdout: o.data, stderr: String(decoding: e.data, as: UTF8.self), exitCode: p.terminationStatus))
+                g.wait()
+                cont.resume(returning: EngineOutput(stdout: o.data, stderr: String(decoding: e.data, as: UTF8.self), exitCode: status()))
             }
         }
     }
@@ -52,7 +53,7 @@ public final class ProcessEngine: EngineClient, Sendable {
         p.standardInput = FileHandle.nullDevice
         let out = Pipe(), err = Pipe()
         p.standardOutput = out; p.standardError = err
-        try p.run()
+        let status = try p.runForStatus()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { cont in
                 DispatchQueue.global().async {
@@ -70,15 +71,19 @@ public final class ProcessEngine: EngineClient, Sendable {
                         }
                     }
                     if !left.isEmpty { onLine(String(decoding: left, as: UTF8.self)) }
-                    g.wait(); p.waitUntilExit()
-                    cont.resume(returning: EngineOutput(stdout: all, stderr: String(decoding: e.data, as: UTF8.self), exitCode: p.terminationStatus))
+                    g.wait()
+                    cont.resume(returning: EngineOutput(stdout: all, stderr: String(decoding: e.data, as: UTF8.self), exitCode: status()))
                 }
             }
         } onCancel: {
             guard p.isRunning else { return }
             let pid = p.processIdentifier
             kill(-pid, SIGTERM)   // and KILL if a look at Google Drive holds it
-            DispatchQueue.global().asyncAfter(deadline: .now() + 3) { kill(-pid, SIGKILL) }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 3) {
+                // the system gives no new process the number of a group that still has members: once the leader is gone,
+                // a process with its number means the group is gone too, and the number is someone else's
+                if p.isRunning || getpgid(pid) == -1 { kill(-pid, SIGKILL) }
+            }
         }
     }
 
@@ -137,11 +142,10 @@ public final class ProcessEngine: EngineClient, Sendable {
         p.environment = ["LANG": "en_US.UTF-8", "PATH": "/usr/bin:/bin"]   // as the engine runs ps for lock.owner
         p.standardInput = FileHandle.nullDevice
         let out = Pipe(); p.standardOutput = out; p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return nil }
+        guard let status = try? p.runForStatus() else { return nil }
         let d = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
         let s = String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        return p.terminationStatus == 0 && !s.isEmpty ? s : nil
+        return status() == 0 && !s.isEmpty ? s : nil
     }
 
     private func check(_ rc: Int32, _ what: String) throws {

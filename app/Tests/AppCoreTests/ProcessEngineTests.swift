@@ -2,6 +2,7 @@
 // group, a run that outlives the process that started it, and the environment and descriptors a run gets.
 import Darwin
 import Foundation
+import os
 import Testing
 @testable import AppCore
 
@@ -46,6 +47,50 @@ import Testing
         #expect(out.stdout.count == 300_000)
         let err = try await engine(["FAKE_DIR": dir.path]).run(["bigerr"])
         #expect(err.stderr.count == 300_000); #expect(err.exitCode == 1)
+    }
+
+    // a stream that never returns ignores cancellation too, so a time limit on the test would not end it: the loop runs
+    // beside the test, which only watches it
+    @Test func streamReturnsEveryTime() async throws {
+        let script = root.appending(path: "short")
+        try "echo one\necho err >&2\nprintf two\nexit 3\n".write(to: script, atomically: true, encoding: .utf8)
+        let e = ProcessEngine(engine: script, environment: ["PATH": "/usr/bin:/bin"])
+        let rounds = 200
+        let good = OSAllocatedUnfairLock(initialState: 0), over = OSAllocatedUnfairLock(initialState: false)
+        let t = Task {
+            defer { over.withLock { $0 = true } }
+            for _ in 0..<rounds {
+                let lines = OSAllocatedUnfairLock(initialState: [String]())
+                let out = try await e.stream([]) { l in lines.withLock { $0.append(l) } }
+                guard out.exitCode == 3, out.stdout == Data("one\ntwo".utf8), out.stderr == "err\n",
+                      lines.withLock({ $0 }) == ["one", "two"] else { return }
+                good.withLock { $0 += 1 }
+            }
+        }
+        while !over.withLock({ $0 }) {
+            let seen = good.withLock { $0 }
+            guard await waitFor(15, { over.withLock { $0 } || good.withLock { $0 } > seen }) else {
+                t.cancel(); Issue.record("a stream did not return"); return
+            }
+        }
+        #expect(good.withLock { $0 } == rounds)
+    }
+
+    @Test func cancelKillsAChildThatIgnoresTERMAfterTheLeaderIsGone() async throws {
+        let script = root.appending(path: "stubborn")
+        try "(trap '' TERM; echo one; sleep 30) &\nwait\n".write(to: script, atomically: true, encoding: .utf8)
+        let e = ProcessEngine(engine: script, environment: ["PATH": "/usr/bin:/bin"])
+        let started = OSAllocatedUnfairLock(initialState: false)
+        let code = OSAllocatedUnfairLock(initialState: Int32?.none)
+        let t = Task {
+            let out = try await e.stream([]) { _ in started.withLock { $0 = true } }
+            code.withLock { $0 = out.exitCode }
+        }
+        #expect(await waitFor { started.withLock { $0 } })
+        let began = Date()
+        t.cancel()
+        #expect(await waitFor(15) { code.withLock { $0 } != nil }, "the cancelled stream did not return")
+        #expect(code.withLock { $0 } == SIGTERM && Date().timeIntervalSince(began) > 2.5)
     }
 
     @Test func startTheRunIsItsOwnSessionLeader() async throws {
