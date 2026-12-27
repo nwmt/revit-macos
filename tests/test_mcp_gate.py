@@ -378,7 +378,9 @@ class Protocol(World):
         n = len(self.seen())
         for line in (b'{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"move_elements","name":"query_model"}}',
                      b'{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"Name":"move_elements","name":"query_model"}}',
-                     b'{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"query_model"},"params":{}}'):
+                     b'{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"query_model"},"params":{}}',
+                     b'{"jsonrpc":"2.0","id":5,"method":"ping","params":{"_meta":{"x":1e999}}}',
+                     b'{"jsonrpc":"2.0","id":6,"method":"ping","params":{"_meta":{"x":NaN}}}'):
             self.send(p, line)
             self.assertEqual(self.recv(p)["error"]["code"], -32700, line)
         self.assertEqual(self.seen()[n:], [])
@@ -560,6 +562,21 @@ class Arguments(World):
             sent = f.read().splitlines()
         self.assertEqual([x for x in sent if "tools/call" in x],
                          ['{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"query_model"}}'])
+        self.send(p, b'{ "jsonrpc" : "2.0", "id" : 4, "method" : "ping" }')
+        self.assertEqual(self.recv(p)["id"], 4)
+        with open(self.d + "/seen") as f:
+            self.assertEqual(f.read().splitlines()[-1], '{"jsonrpc":"2.0","id":4,"method":"ping"}')
+
+    def test_a_protocol_key_in_another_case_never_reaches_the_server(self):
+        p = self.start_export()
+        self.listed(p)
+        n = len(self.seen())
+        for m in ({"method": "tools/call", "params": {"name": "export_views", "Arguments": {"directoryPath": "Z:\\"}}},
+                  {"method": "tools/list", "Params": {}},
+                  {"method": "ping", "params": {"Capabilities": {}}}):
+            self.send(p, dict(m, jsonrpc="2.0", id=2))
+            self.assertEqual(self.recv(p)["error"]["code"], -32600, m)
+        self.assertEqual(self.seen()[n:], [])
 
     def test_code_passes_anything(self):
         p = self.start(self.token("code", "python"), "python", "execute_revit_code")

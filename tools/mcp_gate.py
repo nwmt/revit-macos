@@ -268,6 +268,9 @@ def kind_of(m):
     return "success"
 
 
+KEYS = frozenset(("jsonrpc", "id", "method", "params", "result", "error", "name", "arguments", "capabilities"))
+
+
 def key_of(i):
     return (type(i).__name__, i)
 
@@ -284,7 +287,16 @@ def no_twins(pairs):
 
 
 def loads_client(line):
-    return json.loads(line, object_pairs_hook=no_twins)
+    """The client's message and the line the server gets: what was checked here, never the bytes as sent."""
+    m = json.loads(line, object_pairs_hook=no_twins)
+    json.dumps(m, allow_nan=False)   # Infinity, also from 1e999, is not JSON
+    return m, dumps(m)
+
+
+def misspelled(m):
+    """A key of the protocol in another letter case ("Arguments"): unknown to us, but a server that ignores case takes it
+    for the real one."""
+    return any(k not in KEYS and k.casefold() in KEYS for d in (m, m.get("params")) if isinstance(d, dict) for k in d)
 
 
 def dumps(m):
@@ -408,12 +420,11 @@ class Session:
         if not line.strip():
             return
         try:
-            m = loads_client(line)
+            m, line = loads_client(line)
         except (ValueError, RecursionError):
             return self.send_client(dumps(error_reply(None, -32700, "Not JSON, or a key twice")))
-        line = dumps(m)   # the server gets what was checked here, never the bytes as sent
         kind = kind_of(m)
-        if kind is None:
+        if kind is None or misspelled(m):
             return self.send_client(dumps(error_reply(None, -32600, "Not a valid message")))
         if kind == "notification":
             if m["method"] in CLIENT_NOTES:
