@@ -398,6 +398,7 @@ rm -f "$CXF/bin/wine"
 # ---- rebuild ----
 reset; bottle rvt2024-a 2024 2024; run "no" rebuild 2024; expect "rebuild can be cancelled" 1 "Cancelled. Nothing changed."
 check "cancelled rebuild ran nothing" not_called "install.sh"
+check "rebuild: the license notice before the question" eval 'case "$OUT" in *"accepts Autodesk'"'"'s license agreement"*"Type 2024 to continue"*) true ;; *) false ;; esac'
 reset; bottle rvt2024-a 2024 2024; run "2024" rebuild 2024; expect "rebuild explains the reset" 0 "run ./revit addins 2024 again"
 check "rebuild reinstalls with CX_RECREATE" called "install.sh 2024 rvt2024-a | REVIT_YEAR= INSTALL_DRYRUN= CX_RECREATE=1"
 reset; bottle rvt2024-b 2024 2024; run "" rebuild 2024 rvt2024-b; expect "rebuild hint names a non-default bottle" 1 "run ./revit addins 2024 rvt2024-b again"

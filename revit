@@ -836,6 +836,7 @@ case "$CMD" in
       echo "  Revit settings in this bottle are reset."
     fi
     docs_note
+    license_notice
     [ "$DRY" = 0 ] || dry_end
     if [ -n "$no_point_why" ]; then
       if [ "$YES" = 1 ]; then   # no one read the line above: only --no-point says that is all right

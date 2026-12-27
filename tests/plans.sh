@@ -27,13 +27,14 @@ reset() {
   cp -R "$REPO/revit" "$REPO/install.sh" "$REPO/scripts" "$REPO/tools" "$R/"
 }
 
+license_first() { case "$1" in *"accepts Autodesk's license agreement"*"Plan:"*) return 0 ;; esac; return 1; }
+
 # ---- snapshots ----
 for y in 2020 2021 2023 2024 2025 2026 2027; do
   reset
   all="$(cd / && env "${CLEAN_ENV[@]}" HOME="$H" REVIT_CX="$T/no-crossover" /bin/bash "$R/revit" check "$y" 2>&1)"
   out="$(sed -n '/^Plan:/,$p' <<<"$all")"
-  sed '/^Plan:/,$d' <<<"$all" | grep -qF "accepts Autodesk's license agreement" && ok "license notice before the plan $y" \
-    || fail "license notice before the plan $y" "$all"
+  license_first "$all" && ok "license notice before the plan $y" || fail "license notice before the plan $y" "$all"
   if [ "${UPDATE:-0}" = 1 ]; then printf '%s\n' "$out" > "$REPO/tests/plans/$y.txt"; ok "plan $y written"
   elif [ "$out" = "$(cat "$REPO/tests/plans/$y.txt")" ]; then ok "plan $y"
   else fail "plan $y" "$(diff <(printf '%s\n' "$out") "$REPO/tests/plans/$y.txt")"; fi
@@ -84,6 +85,7 @@ EOF
   if [ "$RC" = 1 ] && grep -qF "Some steps failed" <<<"$OUT" && grep -qx "  dynamo" <<<"$OUT"; then ok "install.sh goes on after a failed fix and lists it"
   else fail "install.sh goes on after a failed fix and lists it" "rc=$RC
 $OUT"; fi
+  license_first "$OUT" && ok "install.sh: the license notice before the plan" || fail "install.sh: the license notice before the plan" "$OUT"
   grep -qF "make-apps 2024 rvt2024-t" "$T/calls" && ok "install.sh reaches make-apps" || fail "install.sh reaches make-apps" "$(cat "$T/calls")"
   grep -qF "RUN_DIR=$R/logs/rvt2024-t/" "$T/calls" && ok "install.sh passes its run folder" || fail "install.sh passes its run folder" "$(cat "$T/calls")"
   prep; OUT="$(cd / && exec 7>"$T/ev" && "${INST_ENV[@]}" REVIT_EVENTS_FD=7 /bin/bash "$R/install.sh" 2024 rvt2024-t 2>&1)"

@@ -72,6 +72,16 @@ enum LoadedPlan: Equatable {
     }
 }
 
+/// The engine passes the license acceptance to Autodesk's installer, which shows nothing itself.
+struct LicenseNotice: View {
+    let button: String
+
+    var body: some View {
+        Text("By choosing \(button), you accept Autodesk's license agreement for Revit. Read [Autodesk's General Terms](https://www.autodesk.com/company/terms-of-use/en/general-terms) first.")
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 struct PlanSheet: View {
     let app: AppModel
     let env: AppEnvironment
@@ -150,6 +160,7 @@ struct PlanSheet: View {
         ForEach(p.kept ?? [], id: \.self) { Text("Kept: \($0)").font(.callout) }
         // a line that names a command is for the terminal: the sheet says the same in words
         ForEach(p.notes.filter { !$0.contains("./revit") }, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        if isRebuild { LicenseNotice(button: goWord).font(.callout) }
     }
 
     private func lines(_ items: [PlanItem], upTo: Bool = false) -> some View {

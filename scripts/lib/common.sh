@@ -560,3 +560,8 @@ runlog_exit() { # $1 = exit code: the record from an EXIT handler. Its result is
   fi
   runlog_append "$r"
 }
+
+license_notice() { # RVT.msi is installed with ADSK_EULA_STATUS=#1 (scripts/steps/revit.sh)
+  echo "License: installing Revit accepts Autodesk's license agreement on your behalf."
+  echo "Read Autodesk's General Terms first: https://www.autodesk.com/company/terms-of-use/en/general-terms"
+}
