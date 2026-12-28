@@ -3,7 +3,7 @@
 Run Autodesk Revit for Windows on a Mac with [CrossOver](https://www.codeweavers.com/crossover).
 No virtual machine, no Windows installation. Revit 2020, 2021 and 2023–2027 run; 2022 is not tested yet.
 
-**[Download Launcher for Revit](https://github.com/nwmt/revit-macos/releases/latest/download/Launcher-for-Revit.dmg)**:
+**[Download Launcher for RVT](https://github.com/nwmt/revit-macos/releases/latest/download/Launcher-for-RVT.dmg)**:
 the app installs Revit, starts it, opens your Revit files from Finder and keeps each version healthy.
 
 New here? The [project page](https://nwmt.github.io/revit-macos/) is a short introduction.
@@ -21,7 +21,7 @@ New here? The [project page](https://nwmt.github.io/revit-macos/) is a short int
 
 ## Install
 
-1. Open the DMG and drag **Launcher for Revit** to Applications. Start it from there.
+1. Open the DMG and drag **Launcher for RVT** to Applications. Start it from there.
 2. The app is not signed by Apple yet, so the first time macOS refuses to open it. Open System Settings → Privacy &
    Security and choose **Open Anyway**.
 3. In the app choose **Add Revit version**. It checks this Mac, installs Rosetta 2 if it is missing, asks for the folder

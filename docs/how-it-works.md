@@ -111,7 +111,7 @@ there and adds the steps they need.
 
 ## The app
 
-Launcher for Revit runs this same `./revit` for every task and adds the window, Finder and the trackpad gestures. How the
+Launcher for RVT runs this same `./revit` for every task and adds the window, Finder and the trackpad gestures. How the
 two work together: [app/README.md](../app/README.md).
 
 ## Our shims in tools/
