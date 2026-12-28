@@ -152,7 +152,7 @@ struct MenuLabel: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Image(systemName: "building.columns")
+        Image(nsImage: MenuIcon.image).accessibilityLabel(env.name)
             .task { await run() }
             .onChange(of: env.router.pending) { go() }
     }
