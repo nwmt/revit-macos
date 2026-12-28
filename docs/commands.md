@@ -1,7 +1,7 @@
 # Terminal
 
-Everything Mac BIM Dock does, `./revit` does in Terminal: the app runs it inside. Use Terminal if you prefer it, on
-macOS 26, or to script installs.
+Everything Launcher for Revit does, `./revit` does in Terminal: the app runs it inside. Use Terminal if you prefer it,
+on macOS 26, or to script installs.
 
 ## Install from Terminal
 
@@ -94,9 +94,9 @@ upgrades a file: with no Revit of that year it opens nothing. `--copy-for 2027` 
 Revit; it refuses a file that uses worksharing: open that one in the newer Revit with **Detach from Central**.
 `--bottle <bottle>` picks a bottle.
 
-With Mac BIM Dock, a double click in Finder does the same. If the file's Revit is not on this Mac, the app says which
-one saved it and offers to add that Revit or to open a copy in a newer one. If another app opens Revit files on your
-Mac: Get Info on a file, Open With, Mac BIM Dock, Change All.
+With Launcher for Revit, a double click in Finder does the same. If the file's Revit is not on this Mac, the app says
+which one saved it and offers to add that Revit or to open a copy in a newer one. If another app opens Revit files on your
+Mac: Get Info on a file, Open With, Launcher for Revit, Change All.
 
 ## Updating
 

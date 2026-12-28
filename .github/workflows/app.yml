@@ -61,7 +61,7 @@ jobs:
           DMG="dist/app/${APP_NAME// /-}-$VER.dmg"
           SUM="$(cut -d' ' -f1 "$DMG.sha256")"
           cat > notes.md <<NOTES
-          $APP_NAME for Autodesk® Revit® on Apple Silicon Macs. Not yet checked on a clean Mac.
+          $APP_NAME runs Autodesk® Revit® on Apple Silicon Macs. Not yet checked on a clean Mac.
 
           **Install:** open the DMG and drag $APP_NAME to Applications, then start it from there. It is not signed
           with a Developer ID yet: the first time, macOS refuses it; open System Settings → Privacy & Security and

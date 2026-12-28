@@ -111,8 +111,8 @@ there and adds the steps they need.
 
 ## The app
 
-Mac BIM Dock runs this same `./revit` for every task and adds the window, Finder and the trackpad gestures. How the two
-work together: [app/README.md](../app/README.md).
+Launcher for Revit runs this same `./revit` for every task and adds the window, Finder and the trackpad gestures. How the
+two work together: [app/README.md](../app/README.md).
 
 ## Our shims in tools/
 

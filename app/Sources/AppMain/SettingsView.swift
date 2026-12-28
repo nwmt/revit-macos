@@ -113,7 +113,7 @@ struct SettingsView: View {
     @ViewBuilder private var about: some View {
         Section {
             Text("\(env.name) \(version)").font(.headline)
-            Text("for Autodesk® Revit® on Apple Silicon Macs")
+            Text("Runs Autodesk® Revit® on Apple Silicon Macs")
             Text("Not affiliated with or endorsed by Autodesk.").font(.caption).foregroundStyle(.secondary)
             Text("Autodesk and Revit are registered trademarks or trademarks of Autodesk, Inc., in the USA and other countries.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
