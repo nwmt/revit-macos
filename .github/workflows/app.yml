@@ -7,7 +7,7 @@ on:
   push:
     tags: ['app-v*.*.*']   # release.yml takes v*.*.*: a tag filter matches from the first character, so they never overlap
   pull_request:
-    paths: ['app/**', 'scripts/check-bundle.sh', 'scripts/lib/common.sh', 'tests/app.sh', '.github/workflows/app.yml']
+    paths: ['app/**', 'docs/images/app-icon.png', 'scripts/check-bundle.sh', 'scripts/lib/common.sh', 'tests/app.sh', '.github/workflows/app.yml']
   workflow_dispatch:
 
 permissions:

@@ -11,7 +11,7 @@
 <meta property="og:url" content="@SITE_URL@/">
 <meta property="og:image" content="@SITE_URL@/revit-2027-on-mac.jpg">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
 <style>
 :root {
   color-scheme: light;
@@ -38,7 +38,7 @@ a:hover, li a, p a { text-decoration: underline; text-underline-offset: 3px; }
 h1, h2, h3, p, ol, ul { margin: 0; }
 
 .top { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 20px 0; font-size: 15px; }
-.top strong { font-weight: 600; }
+.top strong { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .top nav { display: flex; gap: 24px; }
 .top a { color: var(--soft-ink); }
 
@@ -90,7 +90,7 @@ footer p + p { margin-top: 8px; }
 <div class="page">
 
 <header class="top">
-  <strong>@APP_NAME@</strong>
+  <strong><img src="icon.svg" alt="" width="32" height="32"> @APP_NAME@</strong>
   <nav>
     <a href="#install">Install</a>
     <a href="https://github.com/@APP_REPO@">GitHub</a>

@@ -2,6 +2,7 @@
 # Assembles <App>.app (name and bundle ID from app/app.conf):
 #   Contents/MacOS/<App>                the menu bar app
 #   Contents/Helpers/<App> Trackpad.app the trackpad helper: its own bundle ID and version (TRACKPAD_HELPER_VERSION)
+#   Contents/Resources/AppIcon.icns     from docs/images/app-icon.png, the 1024 px render of app/icon.svg
 #   Contents/Resources/engine/          revit, install.sh, scripts/, tools/, installers/CHECKSUMS.txt, LICENSE, .app-bundle
 #   Contents/Resources/engine/build/    the shims release (+ .prebuilt)
 #   Contents/Resources/bin/, python/    7zz, cabextract, winetricks; Python
@@ -27,6 +28,12 @@ mkdir -p "$C/MacOS" "$E/build" "$RES/bin" "$RES/Licenses/revit-macos"
 sed -e "s|@APP_NAME@|$APP_NAME|g" -e "s|@APP_BUNDLE_ID@|$APP_BUNDLE_ID|g" -e "s|@APP_VERSION@|$VER|g" \
   -e "s|@APP_MIN_MACOS@|$APP_MIN_MACOS|g" -e "s|@APP_REPO@|$APP_REPO|g" "$ROOT/app/Info.plist.in" > "$C/Info.plist"
 plutil -lint -s "$C/Info.plist"
+ICONS="$P/AppIcon.iconset"; mkdir "$ICONS"
+for s in 16 32 128 256 512; do
+  sips -z "$s" "$s" "$ROOT/docs/images/app-icon.png" --out "$ICONS/icon_${s}x${s}.png" >/dev/null
+  sips -z "$((s * 2))" "$((s * 2))" "$ROOT/docs/images/app-icon.png" --out "$ICONS/icon_${s}x${s}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONS" -o "$RES/AppIcon.icns"; rm -rf "$ICONS"
 cp "$BIN" "$C/MacOS/$APP_NAME"; chmod 755 "$C/MacOS/$APP_NAME"
 HB="$C/Helpers/$APP_NAME Trackpad.app"; mkdir -p "$HB/Contents/MacOS"
 sed -e "s|@APP_NAME@|$APP_NAME|g" -e "s|@APP_BUNDLE_ID@|$APP_BUNDLE_ID|g" -e "s|@TRACKPAD_HELPER_VERSION@|$TRACKPAD_HELPER_VERSION|g" \

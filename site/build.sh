@@ -16,5 +16,5 @@ links="$(grep -oE "$GH/blob/main/[^\"#]+" "$OUT/index.html" | sed "s|$GH/blob/ma
 while IFS= read -r p; do
   [ -f "$ROOT/$p" ] || { echo "site/index.html links to $p, which does not exist" >&2; exit 1; }
 done <<<"$links"
-cp "$ROOT/docs/images/revit-2027-on-mac.jpg" "$OUT/"
+cp "$ROOT/docs/images/revit-2027-on-mac.jpg" "$ROOT/app/icon.svg" "$OUT/"
 echo ">> $OUT/index.html"

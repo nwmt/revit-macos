@@ -4,7 +4,7 @@ name: Project page
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'app/app.conf', 'docs/images/revit-2027-on-mac.jpg', '.github/workflows/pages.yml']
+    paths: ['site/**', 'app/app.conf', 'app/icon.svg', 'docs/images/revit-2027-on-mac.jpg', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:

@@ -184,6 +184,7 @@ check "bundle: Info.plist" eval '[ "$(pl CFBundleIdentifier)" = io.example.testa
 check "bundle: it opens Revit files by its own types and, when another app exports them, by extension" eval '
   [ "$(pl UTImportedTypeDeclarations.0.UTTypeIdentifier)" = io.example.testapp.rvt ] && [ "$(pl UTImportedTypeDeclarations.3.UTTypeIdentifier)" = io.example.testapp.rft ] &&
   [ "$(pl CFBundleDocumentTypes.0.LSItemContentTypes.1)" = io.example.testapp.rfa ] && [ "$(pl CFBundleDocumentTypes.1.CFBundleTypeExtensions.2)" = rte ]'
+check "bundle: the app icon" eval '[ "$(pl CFBundleIconFile)" = AppIcon ] && [ "$(head -c 4 "$RS/AppIcon.icns")" = icns ]'
 HP="$B/Contents/Helpers/Test App Trackpad.app"; plh() { plutil -extract "$1" raw -o - "$HP/Contents/Info.plist" 2>/dev/null; }
 check "bundle: the trackpad helper, its own bundle ID and version" eval '[ -x "$HP/Contents/MacOS/Test App Trackpad" ] &&
   [ "$(plh CFBundleIdentifier)" = io.example.testapp.trackpad ] && [ "$(plh CFBundleExecutable)" = "Test App Trackpad" ] &&
