@@ -232,7 +232,7 @@ struct MenuLabel: View {
             }
             env.syncMenu()
             tick += 1
-            if tick % 60 == 1, !env.repo.isEmpty { await env.settings?.checkUpdatesIfDue(now: Date()) }   // once a minute; it checks once a day
+            if tick % 60 == 1, !env.repo.isEmpty { Task { await env.settings?.checkUpdatesIfDue(now: Date()) } }   // once a minute; it checks once a day, and the loop does not wait for GitHub
         }
     }
 }

@@ -13,6 +13,9 @@ public enum Grant: Equatable, Sendable { case allowed, refused(String) }
     public private(set) var tokens: [McpToken] = []
     public private(set) var calls: [McpCall] = []
     public private(set) var problem: String?
+    /// nil: not asked yet; false: the last answer could not be read, so an empty list says nothing.
+    public private(set) var tokensRead: Bool?
+    public private(set) var callsRead: Bool?
     @ObservationIgnored private let app: AppModel
     @ObservationIgnored private let gate: any GrantGate
     public let year: Int
@@ -30,8 +33,12 @@ public enum Grant: Equatable, Sendable { case allowed, refused(String) }
     public func load() async {
         let y = String(year)
         if let s = await answer(["mcp", "servers", y, bottle, "--json"], McpServers.self) { servers = s.servers }
-        if let t = await answer(["mcp", "tokens", "--json"], McpTokens.self) { tokens = t.tokens.filter { $0.bottle == bottle } }
-        if let c = await answer(["mcp", "log", y, bottle, "--json"], McpCalls.self) { calls = c.calls.reversed() }
+        let t = await answer(["mcp", "tokens", "--json"], McpTokens.self)
+        if let t { tokens = t.tokens.filter { $0.bottle == bottle } }
+        tokensRead = t != nil
+        let c = await answer(["mcp", "log", y, bottle, "--json"], McpCalls.self)
+        if let c { calls = c.calls.reversed() }
+        callsRead = c != nil
     }
 
     public func revoke(_ name: String) async {

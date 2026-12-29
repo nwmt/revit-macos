@@ -440,7 +440,7 @@ struct InstallProgressView: View {
     @ViewBuilder private func mark(_ s: Phase.State) -> some View {
         switch s {
         case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Done")
-        case .running: ProgressView().controlSize(.small)
+        case .running: ProgressView().controlSize(.small).accessibilityLabel("In progress")
         case .partial: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityLabel("Done with problems")
         case .stopped: Image(systemName: "stop.circle").foregroundStyle(.orange).accessibilityLabel("Not finished")
         case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red).accessibilityLabel("Failed")

@@ -26,6 +26,17 @@ import Testing
     }
     private let note = ["mcp", "note-created", "2027", "b", "--server", "ui", "--name", "claude-code-b-ui", "--tier", "read"]
 
+    @Test func connectionsThatCannotBeReadAreNotNone() async throws {
+        let (e, _, _, m, _) = try world()
+        #expect(m.tokensRead == nil)
+        await m.load()
+        #expect(m.tokensRead == false); #expect(m.callsRead == false)
+        await e.set(query: ["mcp", "tokens", "--json"], ok(#"{"tokens":[]}"#))
+        await e.set(query: ["mcp", "log", "2027", "b", "--json"], ok(#"{"calls":[]}"#))
+        await m.load()
+        #expect(m.tokensRead == true); #expect(m.callsRead == true)
+    }
+
     @Test func noConfirmationNoToken() async throws {
         let (e, _, g, m, d) = try world()
         g.answer = .refused("Canceled")

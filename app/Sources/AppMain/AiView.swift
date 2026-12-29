@@ -43,7 +43,12 @@ struct AiTab: View {
     private func content(_ m: McpModel) -> some View {
         Form {
             Section {
-                if m.tokens.isEmpty { Text("No assistant is connected to this Revit.").foregroundStyle(.secondary) }
+                if m.tokensRead == false {
+                    LabeledContent {
+                        Button("Try again") { Task { await m.load() } }
+                    } label: { SettingLabel(title: "Could not check the connections", hint: Text("Those made before may still work.")) }
+                } else if m.tokensRead == nil { ProgressView().controlSize(.small) }
+                else if m.tokens.isEmpty { Text("No assistant is connected to this Revit.").foregroundStyle(.secondary) }
                 ForEach(m.tokens, id: \.name) { t in
                     LabeledContent {
                         Button("Revoke…") { revoke(m, t) }
@@ -67,7 +72,8 @@ struct AiTab: View {
             }
             Section {
                 DisclosureGroup("Call log") {
-                    if m.calls.isEmpty { Text("No calls yet.").foregroundStyle(.secondary) }
+                    if m.callsRead == false { Text("Could not read the log.").foregroundStyle(.secondary) }
+                    else if m.calls.isEmpty { Text("No calls yet.").foregroundStyle(.secondary) }
                     ForEach(Array(m.calls.prefix(200).enumerated()), id: \.offset) { _, c in
                         HStack(spacing: 10) {
                             Text(PointTime.text(c.ts ?? "")).font(.caption).foregroundStyle(.secondary)

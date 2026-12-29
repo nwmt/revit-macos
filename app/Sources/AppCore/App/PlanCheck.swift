@@ -10,6 +10,11 @@ extension RemovePlan {
     }
 }
 
+extension RemovePlan {
+    /// The bottle has a Documents folder of its own: projects saved there go with it (docs_note in ./revit).
+    public var losesDocuments: Bool { notes.contains { $0.contains("not linked to your Mac") } }
+}
+
 extension RollbackPlan {
     public var fingerprint: [String] { [command, bottle, id, time, String(bottleExists)] }
 }

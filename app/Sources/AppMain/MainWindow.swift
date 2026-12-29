@@ -134,7 +134,7 @@ struct OpenButtons: View {
         case .unfinished: Button("Fix…") { env.router.recover(row.ref) }.accessibilityLabel("Fix \(row.name)")
         case .ready:
             if FileManager.default.fileExists(atPath: AppLinks.viewerApp(year: row.year, bottle: row.bottle, home: FileManager.default.homeDirectoryForCurrentUser).path) {
-                Button("Viewer") { open(viewer: true) }.disabled(app.isBusy).help("Open Revit Viewer")
+                Button("Viewer") { open(viewer: true) }.disabled(app.isBusy).help("Open Revit Viewer").accessibilityLabel("Open Viewer of \(row.name)")
             }
             Button("Open") { open(viewer: false) }.buttonStyle(.borderedProminent).accessibilityLabel("Open \(row.name)")
         }

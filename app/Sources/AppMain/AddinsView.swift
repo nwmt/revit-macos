@@ -16,6 +16,8 @@ struct AddinsView: View {
         return y == model.year && b == model.bottle
     }
 
+    private var running: Bool { app.watched?.phase == .running || app.watched?.phase == .finishing }
+
     var body: some View {
         Form {
             Section {
@@ -26,9 +28,9 @@ struct AddinsView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if myRun || !model.selected.isEmpty {
+            if myRun && app.watched?.succeeded == false || !model.selected.isEmpty {
                 ActionBar {
-                    if myRun { Button("Show progress") { env.router.open(.run) } }
+                    if myRun, app.watched?.succeeded == false { Button(running ? "Show progress" : "Show result") { env.router.open(.run) } }
                     Spacer()
                     if !model.selected.isEmpty {
                         Button("Install selected") {
@@ -41,6 +43,7 @@ struct AddinsView: View {
                 }
             }
         }
+        .onChange(of: app.watched?.phase) { if myRun, !running { Task { await model.load() } } }
         .routedSheet(isPresented: Binding(get: { license != nil }, set: { if !$0 { license = nil } }), router: env.router) {
             if let l = license {
                 VStack(alignment: .leading, spacing: 12) {

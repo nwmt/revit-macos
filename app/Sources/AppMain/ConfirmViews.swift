@@ -163,12 +163,16 @@ struct PlanSheet: View {
                  : "Without it there is no way back to the bottle you have now: its settings, add-ins and sign-in are gone.")
                 .font(.callout).foregroundStyle(keepPoint && pointPossible ? Color.secondary : .red).fixedSize(horizontal: false, vertical: true)
         }
+        if p.losesDocuments {
+            Label("This Revit has a Documents folder of its own. Projects saved in it are deleted: copy them to the Mac first.", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+        }
         Text("Deleted").font(.headline)
         lines(p.delete)
         if p.addinsReset == true { Text("Reset: Revit's settings and add-ins in the bottle.").font(.callout) }
         ForEach(p.kept ?? [], id: \.self) { Text("Kept: \($0)").font(.callout) }
         // a line that names a command is for the terminal: the sheet says the same in words
-        ForEach(p.notes.filter { !$0.contains("./revit") }, id: \.self) { Text($0).font(.callout).fixedSize(horizontal: false, vertical: true) }
+        ForEach(p.notes.filter { !$0.contains("./revit") && !$0.contains("not linked to your Mac") }, id: \.self) { Text($0).font(.callout).fixedSize(horizontal: false, vertical: true) }
         if isRebuild { LicenseNotice(button: goWord).font(.callout) }
     }
 

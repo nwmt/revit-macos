@@ -16,7 +16,7 @@ public enum RecoverContent {
     public static func steps(year: Int, running: Bool, busy: Bool, newest: String?) -> [RecoverStep] {
         let y = String(year)
         let working = String(localized: "A task is running.")
-        let quit = String(localized: "Force quit Revit first.")
+        let quit = String(localized: "Quit Revit first. If it does not answer, use Force quit above.")
         return [
             RecoverStep(title: String(localized: "Look for a waiting dialog"),
                         text: String(localized: "A Revit dialog may be waiting for you behind the window. Large models also draw slowly the first time."),

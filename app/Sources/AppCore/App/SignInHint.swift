@@ -48,7 +48,7 @@ public struct SignInText: Equatable, Sendable {
             ], note: nil)
         }
         let note = Set(idmgrBottles).subtracting([bottle]).isEmpty ? nil : String(localized: """
-            Each of them has its own Autodesk Sign-In app. Only the one of this bottle signs you in. If the browser does not \
+            Each of them has its own Autodesk Sign-In app. Autodesk Sign-In (\(bottle)) is the one for this Revit. If the browser does not \
             ask and Revit keeps waiting, it remembered another one: in Firefox, Settings → General → Applications, set \
             adskidmgr to Always ask.
             """)

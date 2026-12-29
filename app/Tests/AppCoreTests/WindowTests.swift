@@ -336,3 +336,9 @@ func bottleStatus(running: Bool) -> EngineOutput {
     d.settle([bottle("rvt2020-a", "2020")])
     #expect(d.display.isEmpty)
 }
+
+@Test func filesInTheBottleThatWouldGoAreAWarning() throws {
+    let j = #"{"command":"rebuild","year":2027,"bottle":"b","delete":[],"notes":["Documents in this bottle is not linked to your Mac. Files in it are deleted too.","Everything else on the bottle's C: drive is deleted."]}"#
+    let p = try JSONDecoder.engine.decode(RemovePlan.self, from: Data(j.utf8))
+    #expect(p.losesDocuments)
+}
