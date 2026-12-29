@@ -115,11 +115,14 @@ let bottle2027 = #"{"name":"rvt2027-a","year":"2027","revit":true,"running":fals
     #expect(d.changes.isEmpty)
     d.picked = "off"; #expect(d.changes == ["gdrive=off"])
     d.picked = "account"; #expect(d.needsEmail); #expect(!d.canApply(running: false, busy: false))
-    d.email = "not an address"; #expect(d.changes.isEmpty)
+    d.email = "not an address"; #expect(d.changes.isEmpty); #expect(d.badEmail); #expect(d.edited)
+    d.russian = true; #expect(!d.canApply(running: false, busy: false)); d.russian = false
     d.email = "a@example.com"; #expect(d.changes == ["gdrive=a@example.com"]); #expect(d.canApply(running: false, busy: false))
     d.russian = true; #expect(d.changes == ["gdrive=a@example.com", "gdrive_names=ru"])
     var r = GDriveDraft(GDriveState(mode: "account", mapping: "ok", accounts: "several", namesKind: "ru"))
-    #expect(r.changes.isEmpty); r.russian = false; #expect(r.changes == ["gdrive_names=en"]); #expect(r.canApply(running: false, busy: false))
+    #expect(r.changes.isEmpty); #expect(!r.edited); r.russian = false; #expect(r.changes == ["gdrive_names=en"]); #expect(r.canApply(running: false, busy: false))
+    r.email = "half@"; #expect(!r.canApply(running: false, busy: false))   // never applied without it
+    r.picked = "auto"; #expect(!r.badEmail); #expect(r.canApply(running: false, busy: false))
     var c = GDriveDraft(GDriveState(mode: "auto", mapping: "ok", accounts: "one", namesKind: "custom"))
     #expect(!c.showsNames); c.russian = true; #expect(c.changes.isEmpty)   // own names stay
 }
@@ -291,8 +294,8 @@ func bottleStatus(running: Bool) -> EngineOutput {
     d.picked = "account"; d.email = "name@example.com"; d.russian = true
     let same = d.rebased(on: auto)
     #expect(same.changes == ["gdrive=name@example.com", "gdrive_names=ru"])
-    let saved = d.rebased(on: GDriveState(mode: "account", mapping: "ok", accounts: "several", namesKind: "ru"))
-    #expect(saved.email.isEmpty); #expect(saved.changes.isEmpty)
+    let another = d.rebased(on: GDriveState(mode: "account", mapping: "ok", accounts: "several", namesKind: "ru"))
+    #expect(another.changes == ["gdrive=name@example.com"])   // the account the engine moved to may be an earlier one
 }
 
 @Test func aSaveSettlesItsDraftWithNoTabOnScreen() {
@@ -318,6 +321,8 @@ func bottleStatus(running: Bool) -> EngineOutput {
     d.drive["rvt2027-a"] = g
     d.saved(["retina=off"], in: "rvt2027-a")
     #expect(d.unapplied(in: "rvt2027-a"))
+    d.saved(["gdrive=earlier@example.com"], in: "rvt2027-a")
+    #expect(d.drive["rvt2027-a"]?.changes == ["gdrive=name@example.com"])
     d.saved(["gdrive=name@example.com"], in: "rvt2027-a")
     #expect(d.drive["rvt2027-a"]?.email == ""); #expect(!d.unapplied(in: "rvt2027-a"))
 }

@@ -40,7 +40,7 @@ public enum FileChoice: Equatable, Sendable { case cancel, add, copy }
     public init(engine: any EngineClient, ask: any FileOpenAsking) { self.engine = engine; self.ask = ask }
 
     /// The files Finder gave. They wait for start(): they may arrive before the app has finished launching.
-    /// bottle: whose list the file is from; it goes there without a question when several have its year.
+    /// bottle: whose list the file is from; it goes there, also while another Revit of its year runs.
     public func add(_ urls: [URL], from bottle: String? = nil) async {
         for u in urls where u != opening && !queue.contains(where: { $0.url == u }) { queue.append((u, bottle)) }
         await drain()
@@ -64,6 +64,10 @@ public enum FileChoice: Equatable, Sendable { case cancel, add, copy }
 
     private func open(_ url: URL, from bottle: String?) async {
         let file = url.lastPathComponent
+        if let bottle, let out = await query(["open", url.path, "--bottle", bottle, "--dry-run", "--json"]), out.exitCode == 0,
+           let plan = try? JSONDecoder.engine.decode(OpenPlan.self, from: out.stdout), plan.action == "open", plan.bottles.first?.name == bottle {
+            await send(url, ["--bottle", bottle]); return
+        }
         guard let out = await query(["open", url.path, "--dry-run", "--json"]) else {
             ask.tell(file: file, String(localized: "The engine could not be started.")); return
         }
@@ -76,7 +80,7 @@ public enum FileChoice: Equatable, Sendable { case cancel, add, copy }
             await send(url, ["--bottle", b.name])
         case "pick_bottle":
             let names = plan.bottles.map(\.name)
-            guard let y = plan.format, let b = bottle.flatMap({ names.contains($0) ? $0 : nil }) ?? ask.pickBottle(file: file, year: y, bottles: names) else { return }
+            guard let y = plan.format, let b = ask.pickBottle(file: file, year: y, bottles: names) else { return }
             await send(url, ["--bottle", b])
         case "choose":
             guard let y = plan.format else { return }

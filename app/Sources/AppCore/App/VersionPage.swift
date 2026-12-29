@@ -133,7 +133,7 @@ public struct GDriveDraft: Equatable, Sendable {
     public func rebased(on s: GDriveState?) -> GDriveDraft {
         var d = GDriveDraft(s)
         if picked != mode { d.picked = picked }
-        if d.mode == mode || d.picked != d.mode { d.email = email }   // the engine moved to the account: saved
+        d.email = email   // Drafts.saved clears it: the engine names no address, so a move to an account may be an earlier one's
         if russian != (namesKind == "ru") { d.russian = russian }
         return d
     }
@@ -141,6 +141,10 @@ public struct GDriveDraft: Equatable, Sendable {
     public var showsNames: Bool { namesKind != "custom" }
     public var needsEmail: Bool { picked == "account" }
     var emailOK: Bool { email.wholeMatch(of: /[^\s@]+@[^\s@]+\.[^\s@]+/) != nil }
+
+    /// Something typed that is no address yet.
+    public var badEmail: Bool { needsEmail && !email.isEmpty && !emailOK }
+    public var edited: Bool { !changes.isEmpty || badEmail }
 
     public var changes: [String] {
         var c: [String] = []
@@ -152,7 +156,7 @@ public struct GDriveDraft: Equatable, Sendable {
     }
 
     public func canApply(running: Bool, busy: Bool) -> Bool {
-        !changes.isEmpty && !running && !busy && (picked != "account" || mode == "account" || emailOK)
+        !changes.isEmpty && !badEmail && !running && !busy && (picked != "account" || mode == "account" || emailOK)
     }
 }
 
@@ -166,7 +170,7 @@ public struct Drafts: Equatable, Sendable {
     public func changed(_ t: VersionTab, _ bottle: String) -> Bool {
         switch t {
         case .display: !(display[bottle]?.changes ?? []).isEmpty
-        case .drive: !(drive[bottle]?.changes ?? []).isEmpty
+        case .drive: drive[bottle]?.edited ?? false
         default: false
         }
     }
@@ -190,7 +194,7 @@ public struct Drafts: Equatable, Sendable {
             for kv in sent.map({ $0.split(separator: "=", maxSplits: 1).map(String.init) }) where kv.count == 2 && s[kv[0]] != nil { s[kv[0]] = kv[1] }
             display[bottle] = d.rebased(on: s)
         }
-        if sent.contains(where: { $0.hasPrefix("gdrive=") }) { drive[bottle]?.email = "" }
+        if let e = drive[bottle]?.email, sent.contains("gdrive=\(e)") { drive[bottle]?.email = "" }
     }
 }
 

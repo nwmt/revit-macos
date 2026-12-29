@@ -128,6 +128,7 @@ struct GoogleDriveTab: View {
                 if draft.needsEmail {
                     TextField("Address", text: editing.email, prompt: Text(draft.mode == "account" ? "Another address" : "name@example.com"))
                         .textContentType(.emailAddress).autocorrectionDisabled()
+                    if draft.badEmail { Text("Type the whole address, like name@example.com.").font(.callout).foregroundStyle(.secondary) }
                 }
                 if draft.showsNames { Toggle("Russian Windows folder names too", isOn: editing.russian) }
                 else { Text("Own folder names are set.").foregroundStyle(.secondary) }
@@ -143,7 +144,7 @@ struct GoogleDriveTab: View {
         }
         .disabled(phase == .saving)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            SaveBar(env: env, phase: phase, changed: !draft.changes.isEmpty, canApply: draft.canApply(running: bottle.running, busy: app.isBusy),
+            SaveBar(env: env, phase: phase, changed: draft.edited, canApply: draft.canApply(running: bottle.running, busy: app.isBusy),
                     running: bottle.running, revert: { draft = GDriveDraft(bottle.gdrive) }, apply: apply)
         }
     }

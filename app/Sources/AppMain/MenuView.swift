@@ -64,7 +64,7 @@ struct BottleMenu: View {
         if !item.recent.isEmpty {
             Menu("Open Recent") {
                 ForEach(item.recent, id: \.path) { f in
-                    Button(f.name) { if let p = f.path { Task { await env.files?.add([URL(fileURLWithPath: p)]) } } }
+                    Button(f.name) { if let p = f.path { Task { await env.files?.add([URL(fileURLWithPath: p)], from: item.bottle) } } }
                 }
             }
         }

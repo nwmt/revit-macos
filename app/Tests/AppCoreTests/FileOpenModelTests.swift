@@ -103,14 +103,25 @@ import Testing
         #expect(await sends(e) == ["run open \(url.path) --bottle b"])
     }
 
-    @Test func aFileFromABottlesListGoesToThatBottleUnasked() async {
-        let e = FakeEngine(), a = FakeAsk(); a.bottle = "a"
-        await e.set(query: dry, plan("pick_bottle", bottles: #"[{"name":"a"},{"name":"b"}]"#))
+    @Test func aFileFromABottlesListGoesThereWhileAnotherOfItsYearRuns() async {
+        let e = FakeEngine(), a = FakeAsk()
+        await e.set(query: dry, plan("open", bottles: #"[{"name":"a","running":true}]"#))
+        await e.set(query: ["open", url.path, "--bottle", "b", "--dry-run", "--json"], plan("open", bottles: #"[{"name":"b"}]"#))
         await e.set(query: ["open", url.path, "--bottle", "b"], out(""))
         let m = FileOpenModel(engine: e, ask: a)
         await m.start(); await m.add([url], from: "b")
         #expect(await sends(e) == ["run open \(url.path) --bottle b"])
         #expect(m.opening == nil)
+    }
+
+    @Test func aFileThatNoLongerFitsItsListIsDecidedAfresh() async {
+        let e = FakeEngine(), a = FakeAsk()
+        await e.set(query: ["open", url.path, "--bottle", "b", "--dry-run", "--json"], plan("choose"))
+        await e.set(query: dry, plan("open", format: "2026", bottles: #"[{"name":"c"}]"#))
+        await e.set(query: ["open", url.path, "--bottle", "c"], out(""))
+        let m = FileOpenModel(engine: e, ask: a)
+        await m.start(); await m.add([url], from: "b")
+        #expect(await sends(e) == ["run open \(url.path) --bottle c"])
     }
 
     @Test func aFileThatWaitsIsNotAddedTwice() async {
