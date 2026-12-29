@@ -521,6 +521,14 @@ class InstallerSource(Tmp):
         d = json.loads(self.tool("detect", self.inp).stdout)
         self.assertEqual((d["year"], d["kind"], d["complete"], d["downloadable"]), ("2026", "create-installer", False, True))
 
+    def test_detect_several_years_in_one_folder(self):
+        self.create_installer(self.inp, "2025", ["RVT_2025_B_002_002.7z"]); self.create_installer(self.inp, "2027", ["RVT_2027_B_002_002.7z"])
+        self.put(self.inp, "Revit_2020_G1_Win_64bit_house.rvt"); self.put(self.inp, "Create_Installer_RVT_2026_5_English_WIN64.exe.crdownload")
+        got = [json.loads(self.tool("detect", self.inp, "", *y).stdout) for y in ([], ["2027"], ["2024"])]
+        self.assertEqual([d["year"] for d in got], ["2025", "2027", "2025"])   # a year that is not there: the first one
+        self.assertEqual([d["years"] for d in got], [["2025", "2027"]] * 3)
+        self.assertEqual(got[1]["missing"], ["RVT_2027_B_002_002.7z"])
+
 LOCK = """version = 1
 [[package]]
 name = "root"

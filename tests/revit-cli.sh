@@ -738,6 +738,9 @@ expect "find-installer --json" 0 '"year": "2020"'
 check "find-installer names the missing part" grep -qF "Revit_2020_G1_Win_64bit_r3_dlm_002_002.sfx.exe" <<<"$OUT"
 reset; mkdir -p "$T/dl"; touch "$T/dl/Revit_2020_G1_Win_64bit_r3_dlm_001_002.sfx.exe"; run "" find-installer "$T/dl"
 expect "find-installer in words" 0 "Revit 2020, parts: missing Revit_2020_G1_Win_64bit_r3_dlm_002_002.sfx.exe"
+reset; mkdir -p "$T/dl"; touch "$T/dl/Revit_2020_G1_Win_64bit_r3_dlm_001_002.sfx.exe" "$T/dl/Revit_2023_G1_Win_64bit_dlm_001_005.sfx.exe"
+run "" find-installer "$T/dl" 2023 --json; expect "find-installer prefers the year it is asked for" 0 '"year": "2023"'
+run "" find-installer "$T/dl" twenty; expect "find-installer refuses a year that is none" 1 "Example: ./revit find-installer ~/Downloads 2027"
 reset; mkdir -p "$T/mine"; touch "$T/mine/a.exe"; rm -rf "$R/installers/revit2024"; run "" link-installer 2024 "$T/mine"
 expect "link-installer links the folder" 0 "Revit 2024 installer:"
 check "the link is there" test -L "$R/installers/revit2024"

@@ -391,7 +391,8 @@ if [ "$CMD" = cache ]; then   # downloaded and unpacked installer files that can
 fi
 if [ "$CMD" = find-installer ]; then
   [ -n "$YEAR_ARG" ] || die "Which folder? Example: ./revit find-installer ~/Downloads/Revit"
-  out="$(python3 -I "$ROOT/tools/installer_source.py" detect "$YEAR_ARG")" || die "Could not read $YEAR_ARG"
+  [[ "$NAME" =~ ^([0-9]{4})?$ ]] || die "$NAME is not a Revit year. Example: ./revit find-installer ~/Downloads 2027"
+  out="$(python3 -I "$ROOT/tools/installer_source.py" detect "$YEAR_ARG" "" "$NAME")" || die "Could not read $YEAR_ARG"
   if [ "$JSON" = 1 ]; then echo "$out"; exit 0; fi
   /usr/bin/perl -MJSON::PP -e 'my $d = decode_json(join "", <STDIN>);
     if (!$d->{year}) { print "No Revit installer found here.\n"; exit 0 }
@@ -579,7 +580,7 @@ update_check() { # ./revit update: what --from means now, with the same answer f
   elif [ -e "$in" ]; then UP_BLOCK="installers/revit$YEAR is a file, not a folder. Move it away, then try again."; return 0
   else UP_SWAP=link; fi
   dld="$UP_FROM"; [ "$UP_SWAP" != none ] || dld="$(revit_downloads "$YEAR")"   # after a swap the old downloads are gone
-  d="$(python3 -I "$ROOT/tools/installer_source.py" detect "$UP_FROM" "$dld")" || { UP_BLOCK="Could not read that folder."; return 0; }
+  d="$(python3 -I "$ROOT/tools/installer_source.py" detect "$UP_FROM" "$dld" "$YEAR")" || { UP_BLOCK="Could not read that folder."; return 0; }
   ok="$(/usr/bin/perl -MJSON::PP -e 'my $d = decode_json($ARGV[0]);
     print $d->{year} // "", "\t", (($d->{kind} // "") ne "updates-only" && !$d->{problem} && ($d->{complete} || ($d->{downloadable} && $d->{kind} eq "create-installer"))) ? 1 : 0' "$d")"
   y="${ok%%$'\t'*}"; ok="${ok#*$'\t'}"
