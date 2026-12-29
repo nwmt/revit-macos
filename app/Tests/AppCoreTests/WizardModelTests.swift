@@ -274,7 +274,16 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         await w.h.model.poll()
         #expect(w.wizard.state(.check) == .done("Ready"))
         #expect(w.wizard.checkWarnings == ["only 20 GB free — an install needs up to ~55 GB (download, extracted files, bottle)"])
+        #expect(w.wizard.shortOfSpace == [SpaceShort(free: 20, need: 55, place: nil)]); #expect(w.wizard.otherWarnings.isEmpty)
         #expect(w.wizard.state(.install) == .open)
+    }
+
+    @Test func aFullDiskIsToldFromTheOtherWarnings() {   // the words of install.sh, pinned in tests/revit-cli.sh too
+        let one = SpaceShort("only 30 GB free — an install needs up to ~40 GB (extracted files, bottle)")
+        #expect(one == SpaceShort(free: 30, need: 40, place: nil)); #expect(one?.missing == 10)
+        #expect(SpaceShort("only 5 GB free on the disk of installers/extracted — this install puts up to ~15 GB there (extracted files)")
+                == SpaceShort(free: 5, need: 15, place: "installers/extracted"))
+        #expect(SpaceShort("this Mac's name is not in /etc/hosts — Revit waits ~5 s on every lookup of it") == nil)
     }
 
     @Test func runCheckSourceMismatchThenUnpackAgain() async throws {

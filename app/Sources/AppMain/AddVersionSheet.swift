@@ -236,7 +236,7 @@ private struct InstallPage: View {
 
     var body: some View {
         if let i = wizard.installer {
-            let y = String(i.year)
+            let y = String(i.year), short = !wizard.shortOfSpace.isEmpty
             SheetPage(title: "Install Revit \(y)",
                       subtitle: i.info.complete ? "Takes 10–30 minutes. Keep the Mac plugged in."
                           : "Takes 10–30 minutes, plus a download of 11–15 GB. Keep the Mac plugged in.") {
@@ -264,12 +264,13 @@ private struct InstallPage: View {
                     }
                     .padding(.top, 8)
                 }
-                LicenseNotice(button: String(localized: "Install Revit \(y)")).font(.callout).foregroundStyle(.secondary)
+                LicenseNotice(button: short ? String(localized: "Install Anyway") : String(localized: "Install Revit \(y)")).font(.callout).foregroundStyle(.secondary)
                 if let r = refusal { Text(r).foregroundStyle(.red).textSelection(.enabled) }
             } footer: {
                 Spacer()
                 Button("Cancel", role: .cancel) { env.router.close() }.keyboardShortcut(.cancelAction)
-                Button("Install Revit \(y)") { install() }.keyboardShortcut(.defaultAction).disabled(wizard.state(.install) != .open)
+                Button(short ? "Install Anyway" : "Install Revit \(y)") { install() }.keyboardShortcut(short ? nil : .defaultAction)
+                    .disabled(wizard.state(.install) != .open)
             }
             .task(id: wizard.checkDue) {
                 guard wizard.checkDue != nil else { return }
@@ -287,8 +288,19 @@ private struct InstallPage: View {
             VStack(alignment: .leading, spacing: 6) {
                 switch s {
                 case .done, .warning:
-                    Text(wizard.checkWarnings.isEmpty ? "Everything is ready" : "Read this before you install").font(.headline)
-                    ForEach(wizard.checkWarnings, id: \.self) { w in
+                    let short = wizard.shortOfSpace
+                    if !short.isEmpty {
+                        Text("There may not be enough disk space").font(.headline)
+                        ForEach(short, id: \.self) { Text(space($0)).font(.callout).fixedSize(horizontal: false, vertical: true) }
+                        HStack {
+                            Button("Manage Storage…") { NSWorkspace.shared.open(Self.storage) }
+                            Button("Check again") { Task { await wizard.runCheck() } }
+                        }
+                    }
+                    if short.isEmpty || !wizard.otherWarnings.isEmpty {
+                        Text(wizard.checkWarnings.isEmpty ? "Everything is ready" : "Read this before you install").font(.headline)
+                    }
+                    ForEach(wizard.otherWarnings, id: \.self) { w in
                         Text(w).font(.callout).fixedSize(horizontal: false, vertical: true)
                     }
                 case .failed(let e):
@@ -329,6 +341,13 @@ private struct InstallPage: View {
             }
         }
         .font(.title3).frame(width: 20).accessibilityHidden(true)
+    }
+
+    private static let storage = URL(string: "x-apple.systempreferences:com.apple.settings.Storage")!
+
+    private func space(_ s: SpaceShort) -> LocalizedStringKey {
+        if let p = s.place { return "The install can put up to \(s.need) GB on the disk of \(p), and it has \(s.free) GB free. Free about \(s.missing) GB there, then check again." }
+        return "The install can take up to \(s.need) GB, and this Mac has \(s.free) GB free. Free about \(s.missing) GB, then check again. If the disk fills up, the install stops."
     }
 
     /// Which installer was taken: a folder may hold others.

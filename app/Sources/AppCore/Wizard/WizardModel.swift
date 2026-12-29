@@ -15,6 +15,21 @@ public struct InstallerChoice: Equatable, Sendable {
     public let year: Int
 }
 
+/// A disk with less free space than the install may need, from the check's warning (install.sh).
+public struct SpaceShort: Hashable, Sendable {
+    public let free, need: Int             // GB
+    public let place: String?              // what goes to that disk, when the install uses several
+    public var missing: Int { need - free }
+
+    public init(free: Int, need: Int, place: String?) { self.free = free; self.need = need; self.place = place }
+
+    public init?(_ warning: String) {
+        guard let m = warning.firstMatch(of: /^only (\d+) GB free(?: on the disk of (.+?))? — .*up to ~(\d+) GB/),
+              let free = Int(m.1), let need = Int(m.3) else { return nil }
+        self.init(free: free, need: need, place: m.2.map(String.init))
+    }
+}
+
 public enum WizardError: Error, Equatable { case notReady }
 
 /// What the sheet asks for now.
@@ -112,6 +127,8 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
 
     public var busyText: String? { app.busyText }
     public var checkWarnings: [String] { currentOutcome()?.warnings ?? [] }
+    public var shortOfSpace: [SpaceShort] { checkWarnings.compactMap(SpaceShort.init) }
+    public var otherWarnings: [String] { checkWarnings.filter { SpaceShort($0) == nil } }
     /// The check found the unpacked installer is from another one: offer "Use the existing one" / "Unpack again".
     public var offersSourceChoice: Bool { currentOutcome()?.mismatch ?? false }
 
