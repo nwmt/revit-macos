@@ -8,7 +8,10 @@ struct DisplayKeysTab: View {
     let env: AppEnvironment
     let ref: BottleRef
     let bottle: Bottle
-    @State private var draft = SettingsDraft([:])
+    private var draft: SettingsDraft {
+        get { env.drafts.display[ref.bottle] ?? SettingsDraft(bottle.settings) }
+        nonmutating set { env.drafts.display[ref.bottle] = newValue }
+    }
 
     private var phase: SavePhase { SavePhase.of(watched: app.watched, failure: app.failure, bottle: ref.bottle, keys: SettingsDraft.keys) }
 
@@ -48,8 +51,6 @@ struct DisplayKeysTab: View {
                     note: draft.changesRetina ? "The first start may open the window at another size: maximize it, quit, start again." : nil,
                     revert: { draft = SettingsDraft(bottle.settings) }, apply: apply)
         }
-        .task(id: bottle.settings) { draft = SettingsDraft(bottle.settings) }
-        .onChange(of: phase) { old, new in if old == .saving, new == .idle { draft = SettingsDraft(draft.picked) } }   // before the next status says so
     }
 
     private func binding(_ key: String) -> Binding<String> {
@@ -109,28 +110,32 @@ struct GoogleDriveTab: View {
     let env: AppEnvironment
     let ref: BottleRef
     let bottle: Bottle
-    @State private var draft = GDriveDraft(nil)
+    private var draft: GDriveDraft {
+        get { env.drafts.drive[ref.bottle] ?? GDriveDraft(bottle.gdrive) }
+        nonmutating set { env.drafts.drive[ref.bottle] = newValue }
+    }
+    private var editing: Binding<GDriveDraft> { Binding(get: { draft }, set: { draft = $0 }) }
 
     private var phase: SavePhase { SavePhase.of(watched: app.watched, failure: app.failure, bottle: ref.bottle, keys: GDriveDraft.keys) }
 
     var body: some View {
         Form {
             Section {
-                Label { SettingLabel(title: mapping, hint: Text("Links to G:\\Shared drives\\… from Windows colleagues open.")) } icon: { Image(systemName: "externaldrive") }
-                Picker("Google account", selection: $draft.picked) {
+                Label { SettingLabel(title: mapping, hint: Text(mapped ? "Links to G:\\Shared drives\\… from Windows colleagues open." : "Links to G:\\Shared drives\\… do not open until it is there.")) } icon: { Image(systemName: "externaldrive") }
+                Picker("Google account", selection: editing.picked) {
                     Text("Automatic").tag("auto"); Text("Choose one").tag("account"); Text("No G: drive").tag("off")
                 }
                 if draft.needsEmail {
-                    TextField("Address", text: $draft.email, prompt: Text(draft.mode == "account" ? "Another address" : "name@example.com"))
+                    TextField("Address", text: editing.email, prompt: Text(draft.mode == "account" ? "Another address" : "name@example.com"))
                         .textContentType(.emailAddress).autocorrectionDisabled()
                 }
-                if draft.showsNames { Toggle("Russian Windows folder names too", isOn: $draft.russian) }
+                if draft.showsNames { Toggle("Russian Windows folder names too", isOn: editing.russian) }
                 else { Text("Own folder names are set.").foregroundStyle(.secondary) }
                 if !draft.changes.isEmpty || phase == .failed {
                     LabeledContent {
-                        Button("Stop them…") { stop() }.disabled(app.isBusy)
+                        Button("Stop them…") { stop() }.disabled(app.isBusy || bottle.running || app.revitStarting[ref.bottle] != nil)
                     } label: {
-                        SettingLabel(title: "Background programs", hint: Text("They run on for a while after you quit Revit, and the drive cannot change until they stop."))
+                        SettingLabel(title: "Background programs", hint: Text(bottle.running ? "Quit Revit first." : "They run on for a while after you quit Revit, and the drive cannot change until they stop."))
                     }
                 }
             }
@@ -141,8 +146,9 @@ struct GoogleDriveTab: View {
             SaveBar(env: env, phase: phase, changed: !draft.changes.isEmpty, canApply: draft.canApply(running: bottle.running, busy: app.isBusy),
                     running: bottle.running, revert: { draft = GDriveDraft(bottle.gdrive) }, apply: apply)
         }
-        .task(id: bottle.gdrive) { draft = GDriveDraft(bottle.gdrive) }
     }
+
+    private var mapped: Bool { bottle.gdrive.map { $0.mode != "off" && $0.mapping == "ok" } ?? false }
 
     private var mapping: LocalizedStringKey {
         guard let g = bottle.gdrive, g.mode != "off" else { return "Revit has no G: drive" }
@@ -156,7 +162,7 @@ struct GoogleDriveTab: View {
 
     private func apply() {
         let c = draft.changes
-        Task { await Confirm.start(app: app, env: env, .set(year: ref.year, bottle: ref.bottle, settings: c), stay: true); draft.email = "" }
+        Task { await Confirm.start(app: app, env: env, .set(year: ref.year, bottle: ref.bottle, settings: c), stay: true) }
     }
 
     private func stop() {

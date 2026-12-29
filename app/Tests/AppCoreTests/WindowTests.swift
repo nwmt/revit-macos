@@ -273,3 +273,58 @@ func bottleStatus(running: Bool) -> EngineOutput {
     #expect(await h.model.open(year: 2020, bottle: "b") == .starting)
     #expect(await h.fake.calls.filter { $0.hasPrefix("run start") } == ["run start 2020 b --viewer"])
 }
+
+@Test func aDraftOutlivesAStatusThatChangedSomethingElse() {
+    var d = SettingsDraft(["retina": "on", "keys": "mac"])
+    d.picked["retina"] = "off"
+    let other = d.rebased(on: ["retina": "on", "keys": "windows"])
+    #expect(other.changes == ["retina=off"]); #expect(other.picked["keys"] == "windows")
+    #expect(d.rebased(on: ["retina": "off", "keys": "mac"]).changes.isEmpty)
+    #expect(d.rebased(on: ["keys": "mac"]).picked["retina"] == nil)
+}
+
+@Test func anAddressStaysUntilItIsSaved() {
+    let auto = GDriveState(mode: "auto", mapping: "ok", accounts: "several", namesKind: "en")
+    var d = GDriveDraft(auto)
+    d.picked = "account"; d.email = "name@example.com"; d.russian = true
+    let same = d.rebased(on: auto)
+    #expect(same.changes == ["gdrive=name@example.com", "gdrive_names=ru"])
+    let saved = d.rebased(on: GDriveState(mode: "account", mapping: "ok", accounts: "several", namesKind: "ru"))
+    #expect(saved.email.isEmpty); #expect(saved.changes.isEmpty)
+}
+
+@Test func aSaveSettlesItsDraftWithNoTabOnScreen() {
+    let was = bottle(settings: settings2027), now = bottle(settings: settings2027.merging(["retina": "off"]) { $1 })
+    var d = Drafts()
+    #expect(!d.unapplied(in: was.name))
+    var picks = SettingsDraft(was.settings)
+    picks.picked["retina"] = "off"; picks.picked["theme"] = "dark"
+    d.display[was.name] = picks
+    #expect(d.changed(.display, was.name)); #expect(!d.changed(.drive, was.name)); #expect(d.unapplied(in: was.name))
+    d.saved(["retina=off"], in: was.name)
+    #expect(d.display[was.name]?.changes == ["theme=dark"])
+    d.settle([now])
+    #expect(d.display[was.name]?.changes == ["theme=dark"])
+    d.saved(["theme=dark"], in: was.name)
+    #expect(!d.unapplied(in: was.name))
+}
+
+@Test func aSavedAddressIsNotKept() {
+    var g = GDriveDraft(GDriveState(mode: "account", mapping: "ok", accounts: "several", namesKind: "en"))
+    g.email = "name@example.com"
+    var d = Drafts()
+    d.drive["rvt2027-a"] = g
+    d.saved(["retina=off"], in: "rvt2027-a")
+    #expect(d.unapplied(in: "rvt2027-a"))
+    d.saved(["gdrive=name@example.com"], in: "rvt2027-a")
+    #expect(d.drive["rvt2027-a"]?.email == ""); #expect(!d.unapplied(in: "rvt2027-a"))
+}
+
+@Test func aDraftGoesWithItsRevit() {
+    var d = Drafts()
+    var picks = SettingsDraft(settings2027)
+    picks.picked["retina"] = "off"
+    d.display["rvt2027-a"] = picks
+    d.settle([bottle("rvt2020-a", "2020")])
+    #expect(d.display.isEmpty)
+}

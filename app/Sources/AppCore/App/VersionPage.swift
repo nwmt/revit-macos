@@ -73,6 +73,13 @@ public struct SettingsDraft: Equatable, Sendable {
         picked = original
     }
 
+    /// The same picks over what the bottle has now: a status that comes meanwhile takes nothing back.
+    public func rebased(on settings: [String: String]) -> SettingsDraft {
+        var d = SettingsDraft(settings)
+        for (k, v) in picked where v != original[k] && d.original[k] != nil { d.picked[k] = v }
+        return d
+    }
+
     /// retina, keys, steel with a value the buttons cannot show (mixed, "") show no selection.
     public var changes: [String] {
         Self.keys.compactMap { k in
@@ -110,7 +117,7 @@ public enum SavePhase: Equatable, Sendable {
     }
 }
 
-/// Google Drive: the address is typed only when moving to Account, and never kept here after Apply.
+/// Google Drive: the address is typed only when moving to Account, and never kept here once it is saved.
 public struct GDriveDraft: Equatable, Sendable {
     public static let keys = ["gdrive", "gdrive_names"]
     public let mode: String
@@ -121,6 +128,14 @@ public struct GDriveDraft: Equatable, Sendable {
 
     public init(_ s: GDriveState?) {
         mode = s?.mode ?? "auto"; namesKind = s?.namesKind ?? "en"; picked = mode; russian = namesKind == "ru"
+    }
+
+    public func rebased(on s: GDriveState?) -> GDriveDraft {
+        var d = GDriveDraft(s)
+        if picked != mode { d.picked = picked }
+        if d.mode == mode || d.picked != d.mode { d.email = email }   // the engine moved to the account: saved
+        if russian != (namesKind == "ru") { d.russian = russian }
+        return d
     }
 
     public var showsNames: Bool { namesKind != "custom" }
@@ -138,6 +153,44 @@ public struct GDriveDraft: Equatable, Sendable {
 
     public func canApply(running: Bool, busy: Bool) -> Bool {
         !changes.isEmpty && !running && !busy && (picked != "account" || mode == "account" || emailOK)
+    }
+}
+
+/// What was changed and not applied yet, per bottle: another tab, the home screen or a closed window does not lose it.
+public struct Drafts: Equatable, Sendable {
+    public var display: [String: SettingsDraft] = [:]
+    public var drive: [String: GDriveDraft] = [:]
+
+    public init() {}
+
+    public func changed(_ t: VersionTab, _ bottle: String) -> Bool {
+        switch t {
+        case .display: !(display[bottle]?.changes ?? []).isEmpty
+        case .drive: !(drive[bottle]?.changes ?? []).isEmpty
+        default: false
+        }
+    }
+
+    public func unapplied(in bottle: String) -> Bool { VersionTab.allCases.contains { changed($0, bottle) } }
+
+    public mutating func settle(_ bottles: [Bottle]) {
+        let now = Dictionary(bottles.map { ($0.name, $0) }) { $1 }
+        display = display.filter { now[$0.key] != nil }
+        drive = drive.filter { now[$0.key] != nil }
+        for (name, b) in now {
+            display[name] = display[name]?.rebased(on: b.settings)
+            drive[name] = drive[name]?.rebased(on: b.gdrive)
+        }
+    }
+
+    /// A save that went well, before the next status says so.
+    public mutating func saved(_ sent: [String], in bottle: String) {
+        if let d = display[bottle] {
+            var s = d.original
+            for kv in sent.map({ $0.split(separator: "=", maxSplits: 1).map(String.init) }) where kv.count == 2 && s[kv[0]] != nil { s[kv[0]] = kv[1] }
+            display[bottle] = d.rebased(on: s)
+        }
+        if sent.contains(where: { $0.hasPrefix("gdrive=") }) { drive[bottle]?.email = "" }
     }
 }
 

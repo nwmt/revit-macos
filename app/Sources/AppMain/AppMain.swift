@@ -50,6 +50,7 @@ struct AppMain: App {
 /// repository from Info.plist.
 @MainActor @Observable final class AppEnvironment {
     let router = WindowRouter()
+    var drafts = Drafts()
     let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ProcessInfo.processInfo.processName
     let repo = Bundle.main.object(forInfoDictionaryKey: "AppRepository") as? String ?? ""
     let app: AppModel?
@@ -156,6 +157,14 @@ struct MenuLabel: View {
         Image(nsImage: MenuIcon.image).accessibilityLabel(env.name)
             .task { await run() }
             .onChange(of: env.router.pending) { go() }
+            .onChange(of: env.app?.watched?.phase) { saved() }
+            .onChange(of: env.app?.status?.bottles) { env.drafts.settle(env.app?.status?.bottles ?? []) }
+    }
+
+    private func saved() {
+        guard let app = env.app, app.watched?.phase == .ended, app.failure == nil,
+              case .set(_, let bottle, let sent)? = app.watched?.record?.request else { return }
+        env.drafts.saved(sent, in: bottle)
     }
 
     private func go() {
