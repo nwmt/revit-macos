@@ -8,7 +8,7 @@ public struct Phase: Equatable, Sendable {
     public let title: String
     public let state: State
     public let detail: String
-    public let percent: Int?                   // the download's current file only
+    public let percent: Int?                   // of the download's current file, or of the install's steps
 }
 
 public enum InstallPhases {
@@ -27,7 +27,7 @@ public enum InstallPhases {
                 let total = s.plan?.steps.count ?? s.steps.count
                 let ended = s.steps.filter { ["done", "failed", "skipped"].contains($0.state) }.count
                 detail = String(localized: "\(ended) of \(total)")
-                if let c = s.currentStep { detail += " · \(c)" }
+                if total > 0 { percent = ended * 100 / total }
             default: break
             }
             if state == .done { detail = String(localized: "Done") }
@@ -39,11 +39,11 @@ public enum InstallPhases {
         switch id {
         case "shims": String(localized: "Prepare")
         case "revit": String(localized: "Download Revit")
-        case "redist": String(localized: "Download runtimes")
+        case "redist": String(localized: "Download Microsoft components")
         case "unpack": String(localized: "Unpack")
-        case "bottle": String(localized: "Create the bottle")
-        case "steps": String(localized: "Install Revit and fixes")
-        case "apps": String(localized: "Make the apps")
+        case "bottle": String(localized: "Create its Windows environment")
+        case "steps": String(localized: "Install Revit")
+        case "apps": String(localized: "Add it to Applications")
         default: id
         }
     }

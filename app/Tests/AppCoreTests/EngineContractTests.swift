@@ -77,10 +77,29 @@ let repoEngine = URL(fileURLWithPath: #filePath).deletingLastPathComponent().del
         zip.currentDirectoryURL = src
         zip.arguments = ["-q", inst.appending(path: "Create_Installer_RVT_2025_5_English_WIN64.exe").path, "collection.xml"]
         try zip.run(); zip.waitUntilExit(); #expect(zip.terminationStatus == 0)
-        let out = try await engine().run(["find-installer", inst.path, "--json"])
+        let out = try await engine().run(["find-installer", inst.path, "2027", "--json"])
         #expect(out.exitCode == 0, "\(out.stderr)")
         let i = try JSONDecoder.engine.decode(InstallerInfo.self, from: out.stdout)
-        #expect(i.year == "2025"); #expect(i.kind == "create-installer"); #expect(i.downloadable)
+        #expect(i.year == "2025"); #expect(i.years == ["2025"]); #expect(i.kind == "create-installer"); #expect(i.downloadable)
+    }
+
+    /// What the app tells to download is what the engine installs and installers/README.md says.
+    @Test func theInstallerGuideMatchesTheEngine() throws {
+        let root = repoEngine.deletingLastPathComponent()
+        let profiles = try FileManager.default.contentsOfDirectory(atPath: root.appending(path: "scripts/profiles").path)
+            .filter { $0.hasSuffix(".sh") }.compactMap { Int($0.dropLast(3)) }
+        #expect(InstallerGuide.all.map(\.year) == profiles.sorted(by: >))
+        let table = text(root.appending(path: "installers/README.md")).components(separatedBy: "\n")
+        for g in InstallerGuide.all {
+            #expect(text(root.appending(path: "scripts/profiles/\(g.year).sh")).contains("STATUS=\(g.worksFully ? "works" : "mostly")\n"))
+            if g.parts > 1 {
+                let row = try #require(table.first { $0.hasPrefix("| \(g.year) | All \(g.parts) parts") })
+                #expect(row.contains(g.file.replacingOccurrences(of: "001", with: "00N")))
+                #expect(g.size.isEmpty || row.contains(g.size))
+            } else {
+                #expect(table.contains { $0.hasPrefix("| 2024–2027 | `Create_Installer_RVT_<year>_…_WIN64.exe` (\(g.size))") })
+            }
+        }
     }
 
     @Test func addinsListDecodes() async throws {

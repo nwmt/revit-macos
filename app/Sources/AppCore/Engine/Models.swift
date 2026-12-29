@@ -152,6 +152,7 @@ public struct RestorePoint: Decodable, Equatable, Sendable {
 
 public struct InstallerInfo: Decodable, Equatable, Sendable {
     public let year: String?
+    public let years: [String]?             // every year the folder has an installer of
     public let kind: String?                // create-installer, parts, archive, updates-only
     public let complete: Bool
     public let downloadable: Bool

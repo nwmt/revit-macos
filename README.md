@@ -24,8 +24,8 @@ New here? The [project page](https://nwmt.github.io/revit-macos/) is a short int
 1. Open the DMG and drag **Launcher for RVT** to Applications. Start it from there.
 2. The app is not signed by Apple yet, so the first time macOS refuses to open it. Open System Settings → Privacy &
    Security and choose **Open Anyway**.
-3. In the app choose **Add Revit version**. It checks this Mac, installs Rosetta 2 if it is missing, asks for the folder
-   with your Revit installer and installs Revit with all fixes.
+3. In the app choose **Add Revit version**. It helps with Rosetta 2 and CrossOver if they are missing, says which Revit
+   installer to download and installs Revit with all fixes.
 
 This takes 10–30 minutes, plus the time to download Revit (11–15 GB) for 2024 and newer. Keep the Mac plugged in.
 

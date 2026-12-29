@@ -1,5 +1,5 @@
-// The first-run wizard: six rows, each from the engine's status or answer; a check that belongs to the inputs it
-// checked; install only after that check passed.
+// Add Revit: which page shows, the installer from a folder or a file, a check that belongs to the inputs it checked,
+// install only after that check passed.
 import Foundation
 import Testing
 @testable import AppCore
@@ -28,8 +28,9 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
     func status(_ o: EngineOutput) async { await h.fake.setStatus([o]); await h.model.refresh() }
     func installerReady(_ path: URL? = nil) async {
         let p = (path ?? folder).path
-        await h.fake.set(query: ["find-installer", p, "--json"], out(okInstaller))
+        await h.fake.set(query: ["find-installer", p, "2025", "--json"], out(okInstaller))
         await h.fake.set(query: ["link-installer", "2025", p], out("Revit 2025 installer: \(p)\n"))
+        wizard.year = 2025
         await wizard.chooseInstaller(path ?? folder)
     }
     /// Runs the check and lets it end with these events.
@@ -42,26 +43,91 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
 
 @MainActor @Suite(.serialized) struct WizardModelTests {
 
-    @Test func rowsFollowStatus() async {
+    @Test func thePageFollowsWhatIsMissing() async {
         let w = WizardHarness()
+        #expect(w.wizard.page == .loading)
         await w.status(wizardStatus(rosetta: false))
-        #expect(w.wizard.firstOpen == .rosetta); #expect(w.wizard.state(.rosetta) == .open)
-        await w.status(wizardStatus())
-        #expect(w.wizard.firstOpen == .installer)
-        if case .done = w.wizard.state(.crossover) {} else { Issue.record("crossover not done") }
-        await w.status(wizardStatus(version: "25.1.0", supported: false))
-        #expect(w.wizard.state(.crossover) == .warning("CrossOver 25.1.0: this app is tested with CrossOver 26"))
-        #expect(w.wizard.firstOpen == .installer)
+        #expect(w.wizard.page == .tools); #expect(w.wizard.state(.rosetta) == .open)
         await w.status(wizardStatus(found: false))
-        #expect(w.wizard.firstOpen == .crossover)
+        #expect(w.wizard.page == .tools); #expect(w.wizard.state(.crossover) == .open)
         await w.status(wizardStatus())
-        #expect(w.wizard.firstOpen == .installer); #expect(w.wizard.state(.check) == .waiting); #expect(w.wizard.state(.install) == .waiting)
+        #expect(w.wizard.page == .installer); #expect(w.wizard.notices.isEmpty)
+        #expect(w.wizard.state(.check) == .waiting); #expect(w.wizard.state(.install) == .waiting)
+        await w.installerReady()
+        #expect(w.wizard.page == .install)
+        w.wizard.back()
+        #expect(w.wizard.page == .installer); #expect(w.wizard.checkDue == nil)
+    }
+
+    @Test func anUntestedCrossOverIsANoticeAndStopsNothing() async {
+        let w = WizardHarness()
+        await w.status(wizardStatus(version: "25.1.0", supported: false))
+        #expect(w.wizard.page == .installer)
+        #expect(w.wizard.notices.map(\.title) == ["CrossOver 25.1.0: this app is tested with CrossOver 26"])
+    }
+
+    @Test func onlyTheMacsProblemsAreNotices() async {
+        let w = WizardHarness()
+        await w.status(wizardStatus())
+        let checks = [("host.rosetta", "fail"), ("host.lock", "warn"), ("host.macos", "ok"), ("host.space.bottles", "warn")]
+            .map { #"{"id":"\#($0.0)","group":"host","status":"\#($0.1)","title":"\#($0.0)","detail":"","fix":""}"# }
+        await w.h.fake.set(query: ["doctor", "--json"], out(#"{"checks":[\#(checks.joined(separator: ","))]}"#, exit: 1))
+        await w.wizard.loadMac()
+        #expect(w.wizard.notices.map(\.id) == ["host.space.bottles"])   // Rosetta has its page, a running task its own words
+    }
+
+    @Test func aDroppedFileMeansItsFolderAndItsYear() async {
+        let w = WizardHarness()
+        await w.status(wizardStatus())
+        let p = "/tmp/Downloads"
+        await w.h.fake.set(query: ["find-installer", p, "2025", "--json"], out(okInstaller))
+        await w.h.fake.set(query: ["link-installer", "2025", p], out("ok\n"))
+        #expect(w.wizard.year == 2027)
+        await w.wizard.chooseInstaller(URL(fileURLWithPath: p + "/Create_Installer_RVT_2025_5_English_WIN64.exe"))
+        #expect(w.wizard.installer?.folder.path == p); #expect(w.wizard.installer?.year == 2025)
+        #expect(w.wizard.year == 2025)
+    }
+
+    @Test func anotherYearsInstallerIsNotTakenSilently() async {
+        let w = WizardHarness()
+        await w.status(wizardStatus())
+        w.wizard.year = 2024
+        let found = okInstaller.replacingOccurrences(of: #""kind""#, with: #""years": ["2025", "2027"], "kind""#)
+        await w.h.fake.set(query: ["find-installer", w.folder.path, "2024", "--json"], out(found))
+        await w.wizard.chooseInstaller(w.folder)
+        #expect(w.wizard.state(.installer) == .failed("Revit Installer has no Revit 2024 installer. It has one for 2025, 2027: choose that year above, or bring another file."))
+        #expect(w.wizard.year == 2024); #expect(w.wizard.page == .installer)
+        #expect(!(await w.h.fake.calls).contains { $0.hasPrefix("run link-installer") })
+        w.wizard.year = 2025
+        #expect(w.wizard.state(.installer) == .open)                      // the words were about 2024
+    }
+
+    @Test func theCheckIsDueOncePerInputs() async {
+        let w = WizardHarness()
+        await w.status(wizardStatus())
+        #expect(w.wizard.checkDue == nil)
+        await w.installerReady()
+        let first = w.wizard.checkDue
+        #expect(first != nil)
+        await w.wizard.runCheck()
+        #expect(w.wizard.checkDue == nil)                                  // running
+        await w.h.fake.emit([#"{"event":"end","exit_code":1,"result":"failed","failed_action":"","failed_steps":[],"log_dir":""}"#])
+        await w.h.model.poll()
+        #expect(w.wizard.checkDue == nil)                                  // failed: only "Check again" starts another
+        w.wizard.bottleName = "rvt2025-x"
+        #expect(w.wizard.checkDue != nil); #expect(w.wizard.checkDue != first)
+        w.wizard.bottleName = "my bottle"
+        #expect(w.wizard.checkDue == nil)
+        w.wizard.bottleName = "rvt2025-x"
+        await w.status(wizardStatus(busy: true))
+        #expect(w.wizard.checkDue == nil)                                  // after the other task
     }
 
     func pick(_ w: WizardHarness, _ year: Int) async {
         let p = "/tmp/Revit \(year)"
         let find = okInstaller.replacingOccurrences(of: #""year": "2025""#, with: #""year": "\#(year)""#)
-        await w.h.fake.set(query: ["find-installer", p, "--json"], out(find))
+        w.wizard.year = year
+        await w.h.fake.set(query: ["find-installer", p, String(year), "--json"], out(find))
         await w.h.fake.set(query: ["link-installer", String(year), p], out("Revit \(year) installer: \(p)\n"))
         await w.wizard.chooseInstaller(URL(fileURLWithPath: p))
     }
@@ -70,7 +136,7 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         let w = WizardHarness()
         await w.status(wizardStatus())
         await pick(w, year)
-        #expect(w.wizard.passed(.installer)); #expect(w.wizard.firstOpen == .check)
+        #expect(w.wizard.page == .install); #expect(w.wizard.state(.check) == .open)
         await w.wizard.runCheck()
         #expect(await w.h.fake.started.last?.contains("check") == true)
         #expect(await w.h.fake.started.last?.contains(String(year)) == true)
@@ -80,7 +146,7 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         let w = WizardHarness()
         await w.status(wizardStatus(needed: #"{"2020":true,"2021":true}"#))
         await pick(w, 2021)
-        #expect(w.wizard.passed(.installer)); #expect(w.wizard.firstOpen == .check)
+        #expect(w.wizard.page == .install); #expect(w.wizard.state(.check) == .open)
     }
 
     @Test func installRosettaCallsTheSystemAndRefreshes() async {
@@ -96,7 +162,7 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         await w.status(wizardStatus(rosetta: false))
         w.system.rosettaError = "User canceled."
         await w.wizard.installRosetta()
-        #expect(w.wizard.state(.rosetta) == .failed("User canceled.")); #expect(w.wizard.firstOpen == .rosetta)
+        #expect(w.wizard.state(.rosetta) == .failed("User canceled.")); #expect(w.wizard.page == .tools)
     }
 
     @Test func installCrossOverWithBrew() async {
@@ -115,27 +181,30 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         #expect(w.wizard.crossoverNote == "Install CrossOver, then come back here.")
     }
 
-    enum Pick: CaseIterable, Sendable { case noYear, mismatch, missing, linkRefused }
+    enum Pick: CaseIterable, Sendable { case noYear, mismatch, missing, noPayload, linkRefused }
 
     @Test(arguments: Pick.allCases) func chooseInstallerRefuses(_ c: Pick) async {
         let w = WizardHarness()
         await w.status(wizardStatus())
+        w.wizard.year = 2025
         let p = w.folder.path
         let find: String
         switch c {
         case .noYear: find = #"{"year": null, "kind": null, "complete": false, "downloadable": false, "missing": [], "problem": "", "files": []}"#
         case .mismatch: find = #"{"year": "2025", "kind": "archive", "complete": true, "downloadable": false, "missing": [], "problem": "", "files": [{"name": "RVT_2025_B_002_002.7z", "check": "mismatch"}]}"#
-        case .missing: find = #"{"year": "2024", "kind": "parts", "complete": false, "downloadable": false, "missing": ["a_002_003.sfx.exe", "a_003_003.sfx.exe"], "problem": "", "files": []}"#
+        case .missing: find = #"{"year": "2025", "kind": "parts", "complete": false, "downloadable": false, "missing": ["a_002_003.sfx.exe", "a_003_003.sfx.exe"], "problem": "", "files": []}"#
+        case .noPayload: find = #"{"year": "2025", "kind": "archive", "complete": false, "downloadable": false, "missing": [], "problem": "payload", "files": []}"#
         case .linkRefused: find = okInstaller
         }
-        await w.h.fake.set(query: ["find-installer", p, "--json"], out(find))
-        await w.h.fake.set(query: ["link-installer", "2025", p], out("", exit: 1, err: "Another task is running: install.sh 2026 rvt2026-a. Wait until it finishes, then try again.\n"))
+        await w.h.fake.set(query: ["find-installer", p, "2025", "--json"], out(find))
+        await w.h.fake.set(query: ["link-installer", "2025", p], out("", exit: 1, err: "!! Another task is running: install.sh 2026 rvt2026-a. Wait until it finishes, then try again.\n"))
         await w.wizard.chooseInstaller(w.folder)
         let want: String
         switch c {
-        case .noYear: want = "No Revit installer found in this folder."
+        case .noYear: want = "There is no Revit installer in Revit Installer."
         case .mismatch: want = "RVT_2025_B_002_002.7z does not match its checksum. Download it again from your Autodesk Account."
-        case .missing: want = "Missing: a_002_003.sfx.exe, a_003_003.sfx.exe"
+        case .missing: want = "Some files of the Revit 2025 installer are missing: a_002_003.sfx.exe, a_003_003.sfx.exe"
+        case .noPayload: want = "The Revit 2025 installer is not complete. Download all of its files from your Autodesk Account."
         case .linkRefused: want = "Another task is running: install.sh 2026 rvt2026-a. Wait until it finishes, then try again."
         }
         #expect(w.wizard.state(.installer) == .failed(want)); #expect(w.wizard.installer == nil)
@@ -146,7 +215,7 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         await w.status(wizardStatus())
         await w.installerReady()
         let runs = await w.h.fake.calls.filter { $0.hasPrefix("run ") }
-        #expect(runs == ["run find-installer /tmp/Revit Installer --json", "run link-installer 2025 /tmp/Revit Installer"])
+        #expect(runs == ["run find-installer /tmp/Revit Installer 2025 --json", "run link-installer 2025 /tmp/Revit Installer"])
         #expect(w.wizard.state(.installer) == .done("Revit 2025: the rest is downloaded at install")); #expect(w.wizard.bottleName == "rvt2025-a")
         let w2 = WizardHarness()
         await w2.status(wizardStatus(bottles: ["rvt2025-a", "rvt2025-b"]))
@@ -193,6 +262,7 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
                        #"{"event":"end","exit_code":1,"result":"failed","failed_action":"","failed_steps":[],"log_dir":""}"#])
         #expect(w.wizard.state(.check) == .failed("CrossOver not found — install it\nbottle rvt2025-a already exists — pick another name"))
         #expect(!w.wizard.offersSourceChoice)
+        #expect(w.h.model.failure == nil); #expect(w.h.notifier.posts.isEmpty)   // the sheet shows it, nobody else
     }
 
     @Test func aBadBottleNameKeepsCheckWaiting() async {
@@ -217,7 +287,7 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         case .name: w.wizard.bottleName = "rvt2025-x"
         case .otherFolder: await w.installerReady(URL(fileURLWithPath: "/tmp/Other Installer"))
         case .failingFolder:
-            await w.h.fake.set(query: ["find-installer", "/tmp/Empty", "--json"], out(#"{"year": null, "kind": null, "complete": false, "downloadable": false, "missing": [], "problem": "", "files": []}"#))
+            await w.h.fake.set(query: ["find-installer", "/tmp/Empty", "2025", "--json"], out(#"{"year": null, "kind": null, "complete": false, "downloadable": false, "missing": [], "problem": "", "files": []}"#))
             await w.wizard.chooseInstaller(URL(fileURLWithPath: "/tmp/Empty"))
         case .source: await w.h.fake.closeGate(); Task { await w.wizard.choose(.reuseExtracted) }; try? await Task.sleep(for: .milliseconds(50))
         }
@@ -234,7 +304,7 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         await w.check([checkEnd])
         try await w.wizard.install()
         let ctx = w.h.model.watched?.ctx
-        #expect(w.wizard.installCtx != nil); #expect(w.wizard.installCtx == ctx); #expect(w.wizard.passed(.install))
+        #expect(w.wizard.installCtx != nil); #expect(w.wizard.installCtx == ctx)
         w.wizard.reset()   // the sheet went (Hide, Done, Esc): the next showing starts clean, the run goes on
         #expect(w.wizard.installCtx == nil); #expect(w.wizard.installer == nil); #expect(w.wizard.bottleName == "")
         #expect(w.wizard.source == nil); #expect(w.wizard.state(.installer) == .open); #expect(w.wizard.state(.check) == .waiting)
@@ -259,9 +329,10 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         let w = WizardHarness()
         await w.status(wizardStatus())
         let p = w.folder.path
-        await w.h.fake.set(query: ["find-installer", p, "--json"], out(okInstaller))
+        await w.h.fake.set(query: ["find-installer", p, "2025", "--json"], out(okInstaller))
         await w.h.fake.set(query: ["link-installer", "2025", p], out("ok\n"))
         await w.h.fake.hold(query: ["link-installer", "2025", p])
+        w.wizard.year = 2025
         let t = Task { await w.wizard.chooseInstaller(w.folder) }
         for _ in 0..<400 { if await w.h.fake.heldWaiting { break }; try? await Task.sleep(for: .milliseconds(5)) }   // bounded
         #expect(await w.h.fake.heldWaiting)
@@ -275,13 +346,15 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         await w.status(wizardStatus())
         let a = w.folder.path, b = "/tmp/Other Installer"
         for p in [a, b] {
-            await w.h.fake.set(query: ["find-installer", p, "--json"], out(okInstaller))
+            await w.h.fake.set(query: ["find-installer", p, "2025", "--json"], out(okInstaller))
             await w.h.fake.set(query: ["link-installer", "2025", p], out("ok\n"))
         }
         await w.h.fake.hold(query: ["link-installer", "2025", a])
+        w.wizard.year = 2025
         let first = Task { await w.wizard.chooseInstaller(w.folder) }
         for _ in 0..<400 { if await w.h.fake.heldWaiting { break }; try? await Task.sleep(for: .milliseconds(5)) }   // bounded
         w.wizard.reset()                                                   // Cancel, then the sheet again
+        w.wizard.year = 2025
         let second = Task { await w.wizard.chooseInstaller(URL(fileURLWithPath: b)) }
         try? await Task.sleep(for: .milliseconds(50))
         await w.wizard.chooseInstaller(URL(fileURLWithPath: "/tmp/Third"))   // a second choice while B waits: refused

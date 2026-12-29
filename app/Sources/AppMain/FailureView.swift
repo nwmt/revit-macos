@@ -10,7 +10,7 @@ struct ResultNav {
     let addins: (BottleRef) -> Void
     let addVersion: () -> Void
     let retry: (RunRequest) -> Void
-    let close: () -> Void
+    let close: (() -> Void)?               // nil: the sheet has its own button
 
     @MainActor static func activity(_ app: AppModel, _ env: AppEnvironment) -> ResultNav {
         ResultNav(addins: { env.router.open(.addins($0)) }, addVersion: { env.router.addVersion() },
@@ -21,7 +21,7 @@ struct ResultNav {
         let r = env.router
         return ResultNav(addins: { ref in r.close { r.open(.addins(ref)) } }, addVersion: { r.close { r.addVersion() } },
                          retry: { req in r.close { retry(req, app, env); if SheetRequest.of(req, bottleExists: true) == nil { r.open(.run) } } },
-                         close: { app.dismissFailure(); r.close() })
+                         close: nil)
     }
 
     @MainActor private static func retry(_ r: RunRequest, _ app: AppModel, _ env: AppEnvironment) {
@@ -94,7 +94,7 @@ struct FailureView: View {
                 Button("Copy diagnostic report") {
                     Task { await Report.copy(app: app, year: run.state.year ?? run.record?.request.year, bottle: run.state.bottle ?? run.record?.request.bottle, logDir: logDir) }
                 }
-                Button("Close") { nav.close() }
+                if let close = nav.close { Button("Close") { close() } }
             }
         }
         .textSelection(.enabled)

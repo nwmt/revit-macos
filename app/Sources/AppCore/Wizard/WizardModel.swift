@@ -1,7 +1,7 @@
-// The Add Revit sheet (first run too): This Mac, the tools (Rosetta, CrossOver), the installer folder, the check, the
-// install. Every row reads the engine's status or answer; a check counts only for the inputs it checked
-// (year, folder, bottle name, source choice), and install needs a passed check of the current inputs. One showing of
-// the sheet is one session: reset() starts the next, and an answer that comes after it changes nothing.
+// The Add Revit sheet (first run too): the tools (Rosetta, CrossOver) when one is missing, the installer, the install.
+// The check runs on its own once an installer is chosen; it counts only for the inputs it checked (year, folder, bottle
+// name, source choice), and install needs a passed check of the current inputs. One showing of the sheet is one session:
+// reset() starts the next, and an answer that comes after it changes nothing.
 import Foundation
 import Observation
 
@@ -17,8 +17,8 @@ public struct InstallerChoice: Equatable, Sendable {
 
 public enum WizardError: Error, Equatable { case notReady }
 
-/// The rail of the sheet.
-public enum WizardStep: CaseIterable, Sendable { case mac, tools, installer, check, install }
+/// What the sheet asks for now.
+public enum WizardPage: Equatable, Sendable { case loading, tools, installer, install }
 
 /// The inputs a check ran with.
 struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: String; let source: SourceChoice? }
@@ -32,9 +32,10 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
     public private(set) var source: SourceChoice?
     public private(set) var crossoverNote: String?
     public private(set) var macChecks: [DoctorReport.Check]?   // This Mac: doctor's host group, nil until it answers
-    public private(set) var macError: String?
     public private(set) var installCtx: URL?                   // the install this showing started: the sheet follows it
-    public var viewing: WizardStep?                           // a step picked on the rail; nil: the current one
+    public var year = InstallerGuide.all[0].year {            // the Revit wanted: what the sheet says to download
+        didSet { if year != oldValue { errors[.installer] = nil } }
+    }
     private var session = 0
     // link-installer replaces installers/revit<year>: one at a time, across sessions too, so a late one from a sheet
     // that went cannot point the link back at its folder after a newer choice
@@ -48,30 +49,30 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
 
     public init(app: AppModel, system: any SystemActions) { self.app = app; self.system = system }
 
-    // MARK: steps
+    // MARK: pages
 
-    public func passed(_ step: WizardStep) -> Bool {
+    public var page: WizardPage {
         func ok(_ r: WizardRow) -> Bool { switch state(r) { case .done, .warning: true; default: false } }
-        switch step {
-        case .mac: return macChecks != nil || macError != nil
-        case .tools: return ok(.rosetta) && ok(.crossover)
-        case .installer: return ok(.installer)
-        case .check: return ok(.check)
-        case .install: return installCtx != nil
-        }
+        if app.status == nil { return .loading }
+        if !ok(.rosetta) || !ok(.crossover) { return .tools }
+        return installer == nil ? .installer : .install
     }
 
-    /// The first step not passed; Install once all are.
-    public var current: WizardStep { WizardStep.allCases.first { !passed($0) } ?? .install }
-    public var shown: WizardStep { viewing ?? current }
+    /// Another installer: the choice is undone, a check that runs goes on and counts for nothing.
+    public func back() { installer = nil; errors[.installer] = nil; forgetCheck() }
 
     public func loadMac() async {
         let my = session
-        guard let out = await app.query(["doctor", "--json"]) else { if my == session { macError = app.engineError ?? "" }; return }
-        guard my == session else { return }
+        guard let out = await app.query(["doctor", "--json"]), my == session else { return }
         // a failed check is exit 1 with the JSON
-        if let r = try? JSONDecoder.engine.decode(DoctorReport.self, from: out.stdout) { macChecks = r.mac; macError = nil }
-        else { macError = Self.trimmed(out.stderr) }
+        if let r = try? JSONDecoder.engine.decode(DoctorReport.self, from: out.stdout) { macChecks = r.mac }
+    }
+
+    /// What is wrong with this Mac but stops nothing here. Rosetta has its page, a running task its own words.
+    public var notices: [DoctorReport.Check] {
+        var n = DoctorReport(checks: macChecks ?? []).problems.filter { !["host.rosetta", "host.lock"].contains($0.id) }
+        if case .warning(let t) = state(.crossover) { n.append(DoctorReport.Check(id: "crossover.version", status: "warn", title: t)) }
+        return n
     }
 
     // MARK: rows
@@ -96,13 +97,6 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
         case .install:
             if case .done = checkState(), !app.isBusy { return .open }
             return .waiting
-        }
-    }
-
-    /// The first row shown that is open or failed; a warning counts as done.
-    public var firstOpen: WizardRow? {
-        WizardRow.allCases.first { r in
-            switch state(r) { case .open, .failed: return true; default: return false }
         }
     }
 
@@ -151,6 +145,12 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
         return o
     }
 
+    /// The inputs that wait for their first check; nil while one runs, after its answer and while another task runs.
+    public var checkDue: String? {
+        guard state(.check) == .open, let k = currentKey else { return nil }
+        return "\(k.folder)|\(k.bottle)|\(k.year)"
+    }
+
     private func forgetCheck() { checkKey = nil; checkCtx = nil; outcome = nil; errors[.check] = nil }
 
     // MARK: actions
@@ -159,6 +159,9 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
         await act(.rosetta) { try await self.system.installRosetta() }
         await app.refresh()
     }
+
+    /// Homebrew installs CrossOver from here; without it a person does, from its page.
+    public var installsCrossOver: Bool { system.brew() != nil }
 
     public func installCrossOver() async {
         guard let _ = system.brew() else {
@@ -174,23 +177,34 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
         await app.refresh()
     }
 
-    public func chooseInstaller(_ folder: URL) async {
+    /// The folder of an installer, or one of its files: then its folder, and the year in its name.
+    public func chooseInstaller(_ picked: URL) async {
         guard !working.contains(.installer) else { return }   // one choice at a time: its link-installer may still run
         let my = session
-        installer = nil; errors[.installer] = nil; forgetCheck()
+        installer = nil; source = nil; errors[.installer] = nil; forgetCheck()   // "use the unpacked one" was about another installer
+        let (folder, named) = Self.place(picked)
+        let wanted = named ?? year
         working.insert(.installer); defer { if my == session { working.remove(.installer) } }
-        let found = await app.query(["find-installer", folder.path, "--json"])
+        let found = await app.query(["find-installer", folder.path, String(wanted), "--json"])
         guard my == session else { return }
         guard let out = found else { errors[.installer] = app.engineError ?? ""; return }
         guard out.exitCode == 0, let info = try? JSONDecoder.engine.decode(InstallerInfo.self, from: out.stdout) else {
             errors[.installer] = Self.trimmed(out.stderr); return
         }
-        guard let ys = info.year, let year = Int(ys) else { errors[.installer] = String(localized: "No Revit installer found in this folder."); return }
+        guard let ys = info.year, let year = Int(ys) else { errors[.installer] = String(localized: "There is no Revit installer in \(folder.lastPathComponent)."); return }
+        guard year == wanted else {
+            let has = (info.years ?? [ys]).joined(separator: ", ")
+            errors[.installer] = String(localized: "\(folder.lastPathComponent) has no Revit \(String(wanted)) installer. It has one for \(has): choose that year above, or bring another file.")
+            return
+        }
         if let bad = info.files.first(where: { $0.check == "mismatch" }) {
             errors[.installer] = String(localized: "\(bad.name) does not match its checksum. Download it again from your Autodesk Account."); return
         }
         guard info.complete || info.downloadable else {
-            errors[.installer] = String(localized: "Missing: \(info.missing.joined(separator: ", "))"); return
+            errors[.installer] = info.missing.isEmpty
+                ? String(localized: "The Revit \(ys) installer is not complete. Download all of its files from your Autodesk Account.")
+                : String(localized: "Some files of the Revit \(ys) installer are missing: \(info.missing.joined(separator: ", "))")
+            return
         }
         if let earlier = linking { _ = await earlier.value }
         guard my == session else { return }
@@ -203,7 +217,14 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
         guard let link = linked else { errors[.installer] = app.engineError ?? ""; return }
         guard link.exitCode == 0 else { errors[.installer] = Self.trimmed(link.stderr); return }
         installer = InstallerChoice(folder: folder, info: info, year: year)
+        self.year = year
         bottleName = proposedName(year)
+    }
+
+    static func place(_ u: URL) -> (folder: URL, year: Int?) {
+        guard ["exe", "7z", "zip", "iso"].contains(u.pathExtension.lowercased()) else { return (u, nil) }
+        let m = u.lastPathComponent.firstMatch(of: /(?:Create_Installer_RVT_|Revit_|RVT_)(\d{4})_/)
+        return (u.deletingLastPathComponent(), m.flatMap { Int($0.1) })
     }
 
     /// rvt<year>-a, or the first rvt<year>-<b…z> no bottle has.
@@ -213,10 +234,11 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
     }
 
     public func runCheck() async {
-        guard let i = installer, nameOK, let key = currentKey else { return }
+        guard let i = installer, nameOK, let key = currentKey, !working.contains(.check) else { return }
         let my = session
         forgetCheck()
         checkKey = key
+        working.insert(.check); defer { if my == session { working.remove(.check) } }
         do {
             try await app.start(.check(year: i.year, bottle: bottleName, source: source))
             if my == session, checkKey == key { checkCtx = app.watched?.ctx }
@@ -234,7 +256,7 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
         guard case .open = state(.install), let i = installer else { throw WizardError.notReady }
         let my = session
         try await app.start(.install(year: i.year, bottle: bottleName, source: source))
-        if my == session { installCtx = app.watched?.ctx; viewing = nil }   // the sheet follows this run
+        if my == session { installCtx = app.watched?.ctx }   // the sheet follows this run
     }
 
     /// Back to the start, a new session: no installer, name, source choice, check, Mac answer or install to follow.
@@ -243,7 +265,7 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
         session += 1
         installer = nil; source = nil; crossoverNote = nil; errors = [:]
         working = working.intersection(Self.tools)   // Rosetta, CrossOver: still installing, shown so, not started twice
-        macChecks = nil; macError = nil; installCtx = nil; viewing = nil
+        macChecks = nil; installCtx = nil; year = InstallerGuide.all[0].year
         bottleName = ""
         forgetCheck()
     }
@@ -258,5 +280,8 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
         do { try await f() } catch { if my == session { errors[row] = (error as? LocalizedError)?.errorDescription ?? "\(error)" } }
     }
 
-    static func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+    static func trimmed(_ s: String) -> String {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.hasPrefix("!! ") ? String(t.dropFirst(3)) : t   // the engine's mark of an error in Terminal
+    }
 }

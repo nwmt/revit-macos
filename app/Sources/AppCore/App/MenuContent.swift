@@ -87,11 +87,11 @@ public struct MenuContent: Equatable {
         switch a {
         case "shims": return String(localized: "Preparing")
         case "revit": return String(localized: "Downloading Revit")
-        case "redist": return String(localized: "Downloading runtimes")
+        case "redist": return String(localized: "Downloading Microsoft components")
         case "unpack": return String(localized: "Unpacking")
-        case "bottle": return String(localized: "Creating the bottle")
+        case "bottle": return String(localized: "Creating its Windows environment")
         case "steps": return s.currentStep.map { String(localized: "Installing (\($0))") } ?? String(localized: "Installing")
-        case "apps": return String(localized: "Making the apps")
+        case "apps": return String(localized: "Adding it to Applications")
         default: return a
         }
     }

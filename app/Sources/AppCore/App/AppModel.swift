@@ -283,7 +283,7 @@ public enum CleanupAnswer: Equatable, Sendable { case report(CleanupReport), ref
                     if watched?.phase != .finishing { watched?.phase = .finishing }
                 } else {
                     watched?.phase = .interrupted
-                    failure = .interrupted(logDir: Self.resultValue(ctx, "log_dir") ?? "")
+                    failure = watched.map(Self.isWizardCheck) == true ? nil : .interrupted(logDir: Self.resultValue(ctx, "log_dir") ?? "")
                     defaults.removeObject(forKey: Self.recordKey)
                     post()
                 }
@@ -305,7 +305,7 @@ public enum CleanupAnswer: Equatable, Sendable { case report(CleanupReport), ref
         guard var w = watched, let end = w.state.end else { return }
         w.phase = .ended
         watched = w
-        failure = Failure.from(end: end, messages: w.state.messages, console: Self.text(w.ctx.appending(path: "console.log")), status: status)
+        failure = Self.isWizardCheck(w) ? nil : Failure.from(end: end, messages: w.state.messages, console: Self.text(w.ctx.appending(path: "console.log")), status: status)
         if w.record != nil { defaults.removeObject(forKey: Self.recordKey) }
         post()
         await refresh()
@@ -313,7 +313,7 @@ public enum CleanupAnswer: Equatable, Sendable { case report(CleanupReport), ref
 
     /// One notification for the end of the watched run.
     private func post() {
-        guard let w = watched else { return }
+        guard let w = watched, !Self.isWizardCheck(w) else { return }
         let year = w.state.year ?? w.record?.request.year
         let bottle = w.state.bottle ?? w.record?.request.bottle ?? ""
         let title = year.map { String(localized: "Revit \(String($0)) · \(bottle)") } ?? String(localized: "Revit task")
@@ -345,6 +345,8 @@ public enum CleanupAnswer: Equatable, Sendable { case report(CleanupReport), ref
         return .sent
     }
 
+    /// Add Revit checks on its own and shows the answer itself: no notification, no failure to look into.
+    static func isWizardCheck(_ w: WatchedRun) -> Bool { w.record.map { isCheck($0.request) } ?? false }
     static func isCheck(_ r: RunRequest) -> Bool { if case .check = r { true } else { false } }
 
     // MARK: files

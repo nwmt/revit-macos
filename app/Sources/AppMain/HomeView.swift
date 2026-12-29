@@ -56,7 +56,7 @@ struct HomeView: View {
         } actions: {
             Button("Add Revit version…") { env.router.addVersion() }.buttonStyle(.borderedProminent).controlSize(.large).disabled(taskRuns)
         }
-        .padding(.top, 40)
+        .padding(.top, 40).frame(maxWidth: .infinity)
     }
 
     private func revits(_ rows: [HomeRow]) -> some View {

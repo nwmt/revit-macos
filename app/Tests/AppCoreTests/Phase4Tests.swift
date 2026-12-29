@@ -29,7 +29,7 @@ import Testing
         s.apply(.action(id: "revit", state: "running", exit: nil))
         s.apply(.progress(step: "download", done: 25, total: 100))
         var p = InstallPhases.make(s)
-        #expect(p.map(\.title) == ["Prepare", "Download Revit", "Download runtimes", "Unpack", "Create the bottle", "Install Revit and fixes", "Make the apps"])
+        #expect(p.map(\.title) == ["Prepare", "Download Revit", "Download Microsoft components", "Unpack", "Create its Windows environment", "Install Revit", "Add it to Applications"])
         #expect(p[0].state == .done); #expect(p[1].state == .running); #expect(p[2].state == .todo)
         #expect(p[1].percent == 25); #expect(p[1].detail.hasPrefix("Current file: 25%"))
         s.apply(.action(id: "revit", state: "done", exit: 0))
@@ -37,7 +37,7 @@ import Testing
         s.apply(.step(id: "vc", state: "done", detail: nil))
         s.apply(.step(id: "fonts", state: "running", detail: nil))
         p = InstallPhases.make(s)
-        #expect(p[5].detail == "1 of 3 · fonts"); #expect(p[1].percent == nil)
+        #expect(p[5].detail == "1 of 3"); #expect(p[5].percent == 33); #expect(p[1].percent == nil)
     }
 
     @Test func anUnknownActionKeepsItsId() {

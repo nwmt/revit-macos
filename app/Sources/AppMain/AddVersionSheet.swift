@@ -1,6 +1,6 @@
-// Add Revit version, a sheet over the main window (the first run too): a rail of five steps — This Mac, Tools, Revit
-// installer, Check, Install — and the step on the right. After Install the same sheet follows that install until it
-// goes; closing it (Hide) leaves the install running in Activity. Every state is WizardModel's; a new showing starts clean.
+// Add Revit, a sheet over the main window (the first run too): the missing tools when there are any, the installer, the
+// install. After Install the same sheet follows that install until it goes; closing it leaves the install running in
+// Activity. Every state is WizardModel's; a new showing starts clean.
 import AppCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -9,249 +9,317 @@ struct AddVersionSheet: View {
     @Bindable var wizard: WizardModel
     let app: AppModel
     let env: AppEnvironment
-    @State private var pickFolder = false
-    @State private var installError: String?
 
     var body: some View {
         Group {
-            if wizard.installCtx != nil { InstallProgressView(wizard: wizard, app: app, env: env) } else { setup }
-        }
-        .frame(width: 860, height: 500)   // the main window is at least 560 high: the sheet fits with its buttons
-        .task { if wizard.macChecks == nil && wizard.macError == nil { await wizard.loadMac() } }
-        .onDisappear { wizard.reset() }   // Hide, Done, Cancel, Esc: the next showing starts clean; a run goes on
-        .fileImporter(isPresented: $pickFolder, allowedContentTypes: [.folder]) { r in
-            if case .success(let u) = r { Task { await wizard.chooseInstaller(u) } }
-        }
-    }
-
-    // MARK: setup
-
-    private var setup: some View {
-        HStack(spacing: 0) {
-            rail.frame(width: 220).background(.quaternary.opacity(0.4))
-            Divider()
-            VStack(spacing: 0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) { step(wizard.shown) }
-                        .padding(28).frame(maxWidth: .infinity, alignment: .topLeading)
+            if wizard.installCtx != nil { InstallProgressView(wizard: wizard, app: app, env: env) }
+            else {
+                switch wizard.page {
+                case .loading: loading
+                case .tools: ToolsPage(wizard: wizard, app: app, env: env)
+                case .installer: InstallerPage(wizard: wizard, env: env)
+                case .install: InstallPage(wizard: wizard, app: app, env: env)
                 }
-                Divider()
-                footer.padding(.horizontal, 28).padding(.vertical, 14)
             }
         }
+        .frame(width: 640, height: 540)   // the main window is at least 560 high: the sheet fits with its buttons
+        .task { if wizard.macChecks == nil { await wizard.loadMac() } }
+        .onDisappear { wizard.reset() }   // however it closes: the next showing starts clean; a run goes on
     }
 
-    private var rail: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("SETUP").font(.caption.bold()).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.bottom, 6)
-            ForEach(WizardStep.allCases, id: \.self) { s in
-                let passed = wizard.passed(s), current = s == wizard.current, shown = s == wizard.shown
-                Button { wizard.viewing = current ? nil : s } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: passed ? "checkmark.circle.fill" : current ? "circle.inset.filled" : "circle")
-                            .foregroundStyle(passed ? .green : current ? Color.accentColor : .secondary)
-                        Text(Self.title(s)).fontWeight(shown ? .semibold : .regular).foregroundStyle(passed || current ? .primary : .secondary)
-                        Spacer()
-                    }
-                    .padding(8).contentShape(Rectangle())
-                    .background(shown ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 7))
-                }
-                .buttonStyle(.plain).disabled(!passed && !current)
-            }
+    private var loading: some View {
+        SheetPage(title: "Add Revit") {
+            if let e = app.engineError { Text(e).foregroundStyle(.red).textSelection(.enabled) }
+            else { ProgressView().frame(maxWidth: .infinity).padding(.top, 120) }
+        } footer: {
             Spacer()
-            Text("You need your own Revit license and its installer from your Autodesk Account. Nothing is sent anywhere.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(10)
+            Button("Cancel", role: .cancel) { env.router.close() }.keyboardShortcut(.cancelAction)
+        }
+    }
+}
+
+/// A page of the sheet: its title, what it asks for, its buttons.
+private struct SheetPage<C: View, F: View>: View {
+    let title: LocalizedStringKey
+    var subtitle: LocalizedStringKey?
+    @ViewBuilder let content: C
+    @ViewBuilder let footer: F
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(title).font(.system(size: 24, weight: .semibold)).fontWidth(.expanded)
+                        if let s = subtitle { Text(s).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                    }
+                    content
+                }
+                .padding(.horizontal, 28).padding(.vertical, 24).frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            Divider()
+            HStack(spacing: 12) { footer }.padding(.horizontal, 28).padding(.vertical, 14)
+        }
+    }
+}
+
+/// What is wrong with this Mac but does not stop the install.
+private struct MacNotices: View {
+    let wizard: WizardModel
+
+    var body: some View {
+        let n = wizard.notices
+        if !n.isEmpty {
+            HealthList(checks: n).padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+                .background(.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+}
+
+// MARK: Rosetta and CrossOver
+
+private struct ToolsPage: View {
+    let wizard: WizardModel
+    let app: AppModel
+    let env: AppEnvironment
+
+    var body: some View {
+        SheetPage(title: "Get this Mac ready", subtitle: "Revit is a Windows program. Two things let it run on a Mac.") {
+            VStack(spacing: 0) {
+                tool(.rosetta, "Rosetta", "From Apple, free. Installing it accepts Apple's license for Rosetta; macOS asks for your password.",
+                     button: "Install Rosetta…") { await wizard.installRosetta() }
+                Divider().padding(.leading, 48)
+                tool(.crossover, "CrossOver", "Runs Windows programs without a virtual machine. It is paid, with a free trial.",
+                     button: wizard.installsCrossOver ? "Install CrossOver…" : "Get CrossOver…") { await wizard.installCrossOver() }
+            }
+            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
+            MacNotices(wizard: wizard)
+        } footer: {
+            Text("This page goes on by itself when both are here.").font(.callout).foregroundStyle(.secondary)
+            Spacer()
+            Button("Cancel", role: .cancel) { env.router.close() }.keyboardShortcut(.cancelAction)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await app.refresh() }   // back from CrossOver's page
+        }
+    }
+
+    private func tool(_ row: WizardRow, _ name: LocalizedStringKey, _ about: LocalizedStringKey, button: LocalizedStringKey,
+                      _ run: @escaping () async -> Void) -> some View {
+        let s = wizard.state(row)
+        let here = switch s { case .done, .warning: true; default: false }
+        return HStack(alignment: .top, spacing: 12) {
+            Image(systemName: here ? "checkmark.circle.fill" : "circle").foregroundStyle(here ? .green : .secondary).font(.title3).frame(width: 20)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name).font(.headline)
+                Text(about).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if case .failed(let e) = s { Text(e).font(.callout).foregroundStyle(.red).textSelection(.enabled) }
+                if row == .crossover, !here, let n = wizard.crossoverNote { Text(n).font(.callout) }
+            }
+            Spacer(minLength: 16)
+            if s == .working { ProgressView().controlSize(.small) }
+            else if here { Text("Installed").foregroundStyle(.secondary) }
+            else { Button(button) { Task { await run() } } }
         }
         .padding(16)
     }
+}
 
-    private var footer: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "powerplug").foregroundStyle(.secondary)
-            Text("Takes 10–30 minutes plus the download. Keep the Mac plugged in. You can close this while it runs.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Spacer()
-            Button("Cancel", role: .cancel) { env.router.close() }.keyboardShortcut(.cancelAction)
-            if wizard.viewing != nil {
-                Button("Back to \(Self.title(wizard.current))") { wizard.viewing = nil }
-            } else if wizard.shown == .install {
-                Button("Install Revit") { install() }.keyboardShortcut(.defaultAction).disabled(wizard.state(.install) != .open)
-            }
-        }
-    }
+// MARK: the installer
 
-    @ViewBuilder private func step(_ s: WizardStep) -> some View {
-        switch s {
-        case .mac:
-            heading(String(localized: "This Mac"), String(localized: "Checked on its own. Nothing changes."))
-            macList(wizard.macChecks ?? [])
-        case .tools:
-            heading(String(localized: "Tools"), String(localized: "One click each."))
-            if let m = wizard.macChecks { macProblems(m) }
-            ForEach([WizardRow.rosetta, .crossover], id: \.self) { rowView($0) }
-        case .installer:
-            heading(String(localized: "Revit installer"), String(localized: "The folder with your Revit installer from your Autodesk Account. It is only read."))
-            rowView(.installer)
-        case .check:
-            heading(String(localized: "Check"), String(localized: "What the install needs, checked first. Nothing changes."))
-            rowView(.check)
-            if wizard.installer != nil {   // the check is of this name: a new name needs a new check
-                DisclosureGroup("Advanced: bottle name") {
-                    HStack {
-                        TextField("rvt2025-a", text: $wizard.bottleName).frame(width: 180)
-                        Text("Each Revit lives in a bottle of its own.").font(.callout).foregroundStyle(.secondary)
-                    }.padding(.top, 4)
+private struct InstallerPage: View {
+    @Bindable var wizard: WizardModel
+    let env: AppEnvironment
+    @State private var picking = false
+    @State private var targeted = false
+    private static let account = URL(string: "https://manage.autodesk.com")!
+
+    var body: some View {
+        let g = InstallerGuide.of(wizard.year) ?? InstallerGuide.all[0]
+        let working = wizard.state(.installer) == .working
+        SheetPage(title: "Which Revit?") {
+            VStack(alignment: .leading, spacing: 8) {
+                Picker("Revit version", selection: $wizard.year) {
+                    ForEach(InstallerGuide.all, id: \.year) { Text(String($0.year)).tag($0.year) }
                 }
+                .pickerStyle(.segmented).labelsHidden().disabled(working)
+                HStack(spacing: 6) {
+                    Text(g.worksFully ? "Everyday work runs well." : "Mostly works: some features are broken or not tested.").foregroundStyle(.secondary)
+                    if !env.repo.isEmpty, let u = URL(string: "https://github.com/\(env.repo)/blob/main/versions/\(g.year).md") {
+                        Link("What works", destination: u)
+                    }
+                }
+                .font(.callout)
             }
-        case .install:
-            heading(String(localized: "Install"), String(localized: "Everything is ready."))
-            if let i = wizard.installer {
-                Text(i.info.complete ? "Revit \(String(i.year)) goes into bottle \(wizard.bottleName)."
-                     : "Revit \(String(i.year)) goes into bottle \(wizard.bottleName). The rest of the installer downloads during the install.")
-                    .fixedSize(horizontal: false, vertical: true)
+            MacNotices(wizard: wizard)
+            step(1, "Open your Autodesk Account", "Products and Services, then Revit. Older ones: Previous versions.") {
+                Button("Open in browser") { NSWorkspace.shared.open(Self.account) }
             }
-            LicenseNotice(button: String(localized: "Install Revit"))
-            if case .waiting = wizard.state(.install), let b = wizard.busyText { Text("Busy: \(b)").foregroundStyle(.secondary) }
-            if let e = installError { Text(e).foregroundStyle(.red).textSelection(.enabled) }
-        }
-    }
-
-    private func heading(_ t: String, _ sub: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(t).font(.title2.bold())
-            Text(sub).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    @ViewBuilder private func macList(_ checks: [DoctorReport.Check]) -> some View {
-        if let e = wizard.macError { Text(e.isEmpty ? String(localized: "Could not check this Mac.") : e).foregroundStyle(.red) }
-        else if wizard.macChecks == nil { ProgressView().controlSize(.small) }
-        else { HealthList(checks: checks) }
-    }
-
-    /// On the Tools step: only what This Mac found wrong.
-    @ViewBuilder private func macProblems(_ checks: [DoctorReport.Check]) -> some View {
-        let bad = checks.filter { $0.status == "warn" || $0.status == "fail" }
-        if !bad.isEmpty { GroupBox("This Mac") { HealthList(checks: bad).frame(maxWidth: .infinity, alignment: .leading) } }
-    }
-
-    // MARK: rows (the checklist's controls)
-
-    @ViewBuilder private func rowView(_ row: WizardRow) -> some View {
-        let s = wizard.state(row)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Image(systemName: symbol(s)).foregroundStyle(color(s))
-                Text(Self.rowTitle(row)).fontWeight(.semibold)
-                Spacer()
-                Text(summary(s)).foregroundStyle(.secondary).lineLimit(3).multilineTextAlignment(.trailing)
-            }
-            if open(s) || row == .installer || row == .check { controls(row, s) }
-            if s == .waiting, row == .check, let b = wizard.busyText { Text("Busy: \(b)").foregroundStyle(.secondary) }
-        }
-        .padding(14).background(RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary))
-    }
-
-    private func open(_ s: RowState) -> Bool {
-        switch s { case .open, .failed, .warning, .working: true; default: false }
-    }
-
-    @ViewBuilder private func controls(_ row: WizardRow, _ s: RowState) -> some View {
-        switch row {
-        case .rosetta:
-            Text("Revit's installers need Rosetta. Installing it accepts Apple's license for Rosetta; macOS asks for your password.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button("Install Rosetta…") { Task { await wizard.installRosetta() } }.disabled(s == .working)
-        case .crossover:
-            Text("CrossOver runs Windows apps on a Mac, without a virtual machine. It is paid, with a free trial.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button("Install CrossOver…") { Task { await wizard.installCrossOver() } }.disabled(s == .working)
-            if let n = wizard.crossoverNote { Text(n).font(.callout) }
-        case .installer:
-            if wizard.installer == nil {
-                dropZone(String(localized: "Drop the installer folder here")) { u in Task { await wizard.chooseInstaller(u) } }
-                    .disabled(s == .working)
-                Button("Choose folder…") { pickFolder = true }.disabled(s == .working)
-            } else {
-                Button("Choose another folder…") { pickFolder = true }.disabled(s == .working)   // another installer, another year
-            }
-        case .check:
-            if wizard.installer != nil {
-                Button("Check") { Task { await wizard.runCheck() } }.disabled(s == .working || s == .waiting)
-                ForEach(wizard.checkWarnings, id: \.self) { w in Label(w, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
-                if wizard.offersSourceChoice {
+            step(2, "Download the installer, English, Windows 64-bit", files(g)) { EmptyView() }
+            step(3, "Bring it here", nil) { EmptyView() }
+            VStack(spacing: 12) {
+                if working {
+                    ProgressView().controlSize(.small)
+                    Text("Reading the installer…").foregroundStyle(.secondary)
+                } else {
+                    if case .failed(let e) = wizard.state(.installer) {
+                        Text(e).foregroundStyle(.red).textSelection(.enabled).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("Drop the file or its folder here").foregroundStyle(targeted ? .primary : .secondary)
                     HStack {
-                        Button("Use the existing one") { Task { await wizard.choose(.reuseExtracted) } }
-                        Button("Unpack again") { Task { await wizard.choose(.reextract) } }
+                        Button("Look in Downloads") { choose(.downloadsDirectory) }
+                        Button("Choose…") { picking = true }
                     }
                 }
             }
-        case .install:
-            EmptyView()
+            .padding(14).frame(maxWidth: .infinity, minHeight: 88)
+            .background(targeted ? AnyShapeStyle(Color.accentColor.opacity(0.12)) : AnyShapeStyle(.quaternary.opacity(0.35)), in: RoundedRectangle(cornerRadius: 16))
+            .padding(.leading, 36).padding(.top, -8)
+        } footer: {
+            Text("No download in your account? Ask your company's Autodesk admin.").font(.callout).foregroundStyle(.secondary)
+            Spacer()
+            Button("Cancel", role: .cancel) { env.router.close() }.keyboardShortcut(.cancelAction)
         }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let u = urls.first, !working else { return false }
+            choose(u); return true
+        } isTargeted: { targeted = $0 }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.folder, .exe, .archive, .diskImage]) { r in
+            if case .success(let u) = r { choose(u) }
+        }
+    }
+
+    private func choose(_ u: URL) { Task { await wizard.chooseInstaller(u) } }
+
+    private func files(_ g: InstallerGuide) -> LocalizedStringKey {
+        if g.parts == 1 { return "One small file, **\(g.file)** (\(g.size)). The launcher downloads the rest." }
+        let last = "…_00\(g.parts)_00\(g.parts).sfx.exe"
+        return g.size.isEmpty ? "All \(g.parts) files, from **\(g.file)** to **\(last)**."
+            : "All \(g.parts) files (\(g.size) together), from **\(g.file)** to **\(last)**."
+    }
+
+    private func step<B: View>(_ n: Int, _ title: LocalizedStringKey, _ text: LocalizedStringKey?, @ViewBuilder _ button: () -> B) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(String(n)).font(.callout.bold()).frame(width: 24, height: 24).background(Circle().fill(.quaternary))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline).padding(.top, 3)
+                if let t = text { Text(t).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            }
+            Spacer(minLength: 12)
+            button()
+        }
+    }
+}
+
+// MARK: ready to install
+
+private struct InstallPage: View {
+    @Bindable var wizard: WizardModel
+    let app: AppModel
+    let env: AppEnvironment
+    @State private var refusal: String?
+
+    var body: some View {
+        if let i = wizard.installer {
+            let y = String(i.year)
+            SheetPage(title: "Install Revit \(y)",
+                      subtitle: i.info.complete ? "Takes 10–30 minutes. Keep the Mac plugged in."
+                          : "Takes 10–30 minutes, plus a download of 11–15 GB. Keep the Mac plugged in.") {
+                VStack(spacing: 0) {
+                    HStack(spacing: 12) {
+                        mark(.done(""))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Installer found").font(.headline)
+                            Text((i.folder.path as NSString).abbreviatingWithTildeInPath).font(.callout).foregroundStyle(.secondary)
+                                .lineLimit(1).truncationMode(.middle)
+                        }
+                        Spacer()
+                        Button("Change…") { wizard.back() }
+                    }
+                    .padding(16)
+                    Divider().padding(.leading, 48)
+                    check.padding(16)
+                }
+                .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
+                DisclosureGroup("Advanced") {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        TextField("Name", text: $wizard.bottleName, prompt: Text("rvt\(y)-a")).labelsHidden().frame(width: 160)
+                        Text("The name of this Revit on your Mac, for when you have several.").font(.callout).foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .padding(.top, 8)
+                }
+                LicenseNotice(button: String(localized: "Install Revit \(y)")).font(.callout).foregroundStyle(.secondary)
+                if let r = refusal { Text(r).foregroundStyle(.red).textSelection(.enabled) }
+            } footer: {
+                Spacer()
+                Button("Cancel", role: .cancel) { env.router.close() }.keyboardShortcut(.cancelAction)
+                Button("Install Revit \(y)") { install() }.keyboardShortcut(.defaultAction).disabled(wizard.state(.install) != .open)
+            }
+            .task(id: wizard.checkDue) {
+                guard wizard.checkDue != nil else { return }
+                try? await Task.sleep(for: .milliseconds(500))   // a name being typed
+                guard !Task.isCancelled else { return }
+                Task { await wizard.runCheck() }   // its own task: a started check makes checkDue nil, which ends this one
+            }
+        }
+    }
+
+    private var check: some View {
+        let s = wizard.state(.check)
+        return HStack(alignment: .top, spacing: 12) {
+            mark(s)
+            VStack(alignment: .leading, spacing: 6) {
+                switch s {
+                case .done, .warning:
+                    Text(wizard.checkWarnings.isEmpty ? "Everything is ready" : "Ready, but read this first").font(.headline)
+                    ForEach(wizard.checkWarnings, id: \.self) { w in
+                        Label(w, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    }
+                case .failed(let e):
+                    Text(wizard.offersSourceChoice ? "Unpacked files of another installer are here" : "Not ready yet").font(.headline)
+                    Text(wizard.offersSourceChoice ? String(localized: "They were left by an earlier install. Unpack again to install the version you chose now.") : e).font(.callout).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        if wizard.offersSourceChoice {
+                            Button("Unpack again") { Task { await wizard.choose(.reextract) } }
+                            Button("Use the unpacked files") { Task { await wizard.choose(.reuseExtracted) } }
+                        } else {
+                            Button("Check again") { Task { await wizard.runCheck() } }
+                        }
+                    }
+                case .waiting:
+                    if app.isBusy {
+                        Text("Waiting for another task").font(.headline)
+                        if let b = wizard.busyText { Text(b).font(.callout).foregroundStyle(.secondary) }
+                    } else {
+                        Text("Use only letters, digits, - and _ in the name").font(.headline)
+                    }
+                case .open, .working:
+                    Text("Checking that everything is ready…").font(.headline)
+                }
+            }
+            Spacer()
+        }
+    }
+
+    @ViewBuilder private func mark(_ s: RowState) -> some View {
+        Group {
+            switch s {
+            case .done, .warning: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
+            case .waiting: Image(systemName: "clock").foregroundStyle(.secondary)
+            case .open, .working: ProgressView().controlSize(.small)
+            }
+        }
+        .font(.title3).frame(width: 20)
     }
 
     private func install() {
-        installError = nil
+        refusal = nil
         Task {
-            do { try await wizard.install() } catch { installError = app.engineError ?? app.busyText.map { String(localized: "Busy: \($0)") } ?? "\(error)" }
-        }
-    }
-
-    private func dropZone(_ text: String, _ dropped: @escaping (URL) -> Void) -> some View {
-        Text(text).frame(maxWidth: .infinity, minHeight: 44)
-            .background(RoundedRectangle(cornerRadius: 8).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])).foregroundStyle(.secondary))
-            .dropDestination(for: URL.self) { urls, _ in
-                guard let u = urls.first else { return false }
-                dropped(u); return true
-            }
-    }
-
-    static func title(_ s: WizardStep) -> String {
-        switch s {
-        case .mac: String(localized: "This Mac")
-        case .tools: String(localized: "Tools")
-        case .installer: String(localized: "Revit installer")
-        case .check: String(localized: "Check")
-        case .install: String(localized: "Install")
-        }
-    }
-
-    static func rowTitle(_ r: WizardRow) -> String {
-        switch r {
-        case .rosetta: String(localized: "Rosetta")
-        case .crossover: String(localized: "CrossOver")
-        case .installer: String(localized: "Revit installer")
-        case .check: String(localized: "Check")
-        case .install: String(localized: "Install")
-        }
-    }
-
-    private func summary(_ s: RowState) -> String {
-        switch s {
-        case .done(let t), .warning(let t), .failed(let t): t
-        case .working: String(localized: "Working…")
-        case .open, .waiting: ""
-        }
-    }
-
-    private func symbol(_ s: RowState) -> String {
-        switch s {
-        case .done: "checkmark.circle.fill"
-        case .warning: "exclamationmark.triangle.fill"
-        case .open: "circle"
-        case .waiting: "circle.dotted"
-        case .working: "arrow.triangle.2.circlepath"
-        case .failed: "xmark.circle.fill"
-        }
-    }
-
-    private func color(_ s: RowState) -> Color {
-        switch s {
-        case .done: .green
-        case .warning: .orange
-        case .failed: .red
-        default: .secondary
+            do { try await wizard.install() }
+            catch { refusal = app.engineError ?? app.busyText.map { String(localized: "Busy: \($0)") } ?? "\(error)" }
         }
     }
 }
@@ -283,65 +351,66 @@ struct InstallProgressView: View {
         let bottle = w.state.bottle ?? w.record?.request.bottle ?? ""
         let ended = !(w.phase == .running || w.phase == .finishing)
         let ok = w.succeeded && w.state.end?.kind == .ok
-        return HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(ok ? "Revit \(year) is ready" : ended ? "Revit \(year)" : "Installing Revit \(year)").font(.title2.bold())
-                    Text("Bottle \(bottle)").foregroundStyle(.secondary)
-                }
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(InstallPhases.make(w.state), id: \.id) { p in phaseRow(p); Divider() }
-                    }
-                    .background(RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary))
-                    ForEach(Array(w.state.messages.enumerated()), id: \.offset) { _, m in
-                        Label(m.text, systemImage: m.level == "error" ? "xmark.octagon" : "exclamationmark.triangle")
-                            .foregroundStyle(m.level == "error" ? .red : .orange).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if ended && !ok { ResultView(app: app, env: env, run: w, nav: .sheet(app, env)).padding(.top, 8) }
-                }
-                buttons(w, ended: ended, ok: ok, year: Int(year), bottle: bottle)
+        let title: LocalizedStringKey = if !ended { "Installing Revit \(year)" } else {
+            switch w.state.end?.kind {
+            case .ok: "Revit \(year) is ready"
+            case .partial: "Revit \(year) is installed, with problems"
+            case .stopped: "The install was stopped"
+            default: "Revit \(year) was not installed"
             }
-            .padding(28)
-            if !ended {
-                Divider()
-                VStack(alignment: .leading, spacing: 12) {
-                    note("bell", String(localized: "You can close this"),
-                         String(localized: "The install goes on. Activity and the menu bar show it, and a notification says when it ends."))
-                    note("arrow.clockwise", String(localized: "Connection dropped? Fine."),
-                         String(localized: "Retry goes on with the download from where it stopped. Keep the Mac plugged in."))
-                    Spacer()
+        }
+        let messages = w.state.messages.filter { !ended || $0.level != "error" }   // at the end the result above says it
+        return SheetPage(title: title,
+                         subtitle: ok ? "It is in this app and in the Applications folder of your home folder." : ended ? nil : "You can close this window: the install goes on, and a notification says when it ends. Keep the Mac plugged in.") {
+            if ended && !ok { ResultView(app: app, env: env, run: w, nav: .sheet(app, env)) }
+            VStack(spacing: 0) {
+                ForEach(Array(InstallPhases.make(w.state).enumerated()), id: \.element.id) { i, p in
+                    if i > 0 { Divider().padding(.leading, 48) }
+                    phaseRow(p)
                 }
-                .padding(20).frame(width: 280).background(.quaternary.opacity(0.4))
             }
+            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
+            ForEach(Array(messages.enumerated()), id: \.offset) { _, m in
+                Label(m.text, systemImage: m.level == "error" ? "xmark.octagon" : "exclamationmark.triangle").font(.callout)
+                    .foregroundStyle(m.level == "error" ? .red : .orange).textSelection(.enabled)
+            }
+        } footer: {
+            buttons(w, ended: ended, ok: ok, year: Int(year), bottle: bottle)
         }
     }
 
     private func phaseRow(_ p: Phase) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol(p.state)).foregroundStyle(color(p.state)).frame(width: 18)
-            Text(p.title).fontWeight(p.state == .running ? .semibold : .regular)
-                .foregroundStyle(p.state == .todo ? .secondary : .primary).frame(width: 200, alignment: .leading)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(p.detail).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                if let pc = p.percent { ProgressView(value: Double(pc), total: 100) }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                mark(p.state).frame(width: 20)
+                Text(p.title).fontWeight(p.state == .running ? .semibold : .regular).foregroundStyle(p.state == .todo ? .secondary : .primary)
+                Spacer()
+                if p.state != .done { Text(p.detail).font(.callout).monospacedDigit().foregroundStyle(.secondary).lineLimit(1) }
             }
-            Spacer()
+            if p.state == .running, let pc = p.percent { ProgressView(value: Double(pc), total: 100).padding(.leading, 32) }
         }
-        .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(p.state == .running ? Color.accentColor.opacity(0.06) : .clear)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+    }
+
+    @ViewBuilder private func mark(_ s: Phase.State) -> some View {
+        switch s {
+        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        case .running: ProgressView().controlSize(.small)
+        case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+        case .skipped: Image(systemName: "minus.circle").foregroundStyle(.secondary)
+        case .todo: Image(systemName: "circle").foregroundStyle(.tertiary)
+        }
     }
 
     @ViewBuilder private func buttons(_ w: WatchedRun, ended: Bool, ok: Bool, year: Int?, bottle: String) -> some View {
-        HStack {
+        Group {
             Button("Show details") { env.router.close { env.router.open(.run) } }
             Spacer()
             if !ended {
                 if let r = refusal { Text(r).foregroundStyle(.secondary) }
                 if w.phase == .finishing { Text("Finishing…").foregroundStyle(.secondary) }
-                Button("Cancel") { cancel() }.disabled(cancelling || w.phase == .finishing)
-                Button("Hide") { env.router.close() }.keyboardShortcut(.defaultAction)
+                Button("Stop install") { cancel() }.disabled(cancelling || w.phase == .finishing)
+                Button("Close") { env.router.close() }.keyboardShortcut(.defaultAction)
             } else if ok, let y = year {
                 Button("Choose add-ins…") { env.router.close { env.router.open(.addins(BottleRef(year: y, bottle: bottle))) } }
                 Button("Done") { env.router.close() }
@@ -364,34 +433,6 @@ struct InstallProgressView: View {
         Task {
             if case .refused(let why) = await app.cancel() { refusal = why } else { refusal = nil }
             cancelling = false
-        }
-    }
-
-    private func note(_ icon: String, _ title: String, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(title, systemImage: icon).font(.headline)
-            Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background, in: RoundedRectangle(cornerRadius: 10))
-    }
-
-    private func symbol(_ s: Phase.State) -> String {
-        switch s {
-        case .done: "checkmark.circle.fill"
-        case .running: "arrow.triangle.2.circlepath"
-        case .failed: "xmark.circle.fill"
-        case .skipped: "minus.circle"
-        case .todo: "circle"
-        }
-    }
-
-    private func color(_ s: Phase.State) -> Color {
-        switch s {
-        case .done: .green
-        case .running: .accentColor
-        case .failed: .red
-        default: .secondary
         }
     }
 }
