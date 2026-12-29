@@ -126,9 +126,9 @@ struct GoogleDriveTab: View {
                     Text("Automatic").tag("auto"); Text("Choose one").tag("account"); Text("No G: drive").tag("off")
                 }
                 if draft.needsEmail {
-                    TextField("Address", text: editing.email, prompt: Text(draft.mode == "account" ? "Another address" : "name@example.com"))
+                    TextField("Address", text: editing.email, prompt: Text(verbatim: draft.mode == "account" ? String(localized: "Another address") : "name@example.com"))
                         .textContentType(.emailAddress).autocorrectionDisabled()
-                    if draft.badEmail { Text("Type the whole address, like name@example.com.").font(.callout).foregroundStyle(.secondary) }
+                    if draft.badEmail { Text(verbatim: String(localized: "Type the whole address, like name@example.com.")).font(.callout).foregroundStyle(.secondary) }
                 }
                 if draft.showsNames { Toggle("Russian Windows folder names too", isOn: editing.russian) }
                 else { Text("Own folder names are set.").foregroundStyle(.secondary) }
