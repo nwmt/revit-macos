@@ -89,7 +89,7 @@ struct FailureView: View {
             case .failed(let at, let text, let log):
                 Text(at.isEmpty ? "The task failed." : "Failed at: \(ActionWords.of(at))").font(.headline)
                 engineText(text)
-                actions(log: log, retry: false)
+                actions(log: log, retry: app.retryRequest?.installs == true)
             case .interrupted(let log):
                 Text("The task was interrupted.").font(.headline)
                 Text(app.retryRequest == nil ? "It ended before it could say how. The log may say where it stopped."
