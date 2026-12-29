@@ -45,11 +45,11 @@ import SwiftUI
         await app.refresh()
     }
 
-    /// Starts a run and shows its progress; a refusal (busy) or a start error says why.
-    static func start(app: AppModel, env: AppEnvironment, _ r: RunRequest) async {
+    /// Starts a run and shows its progress, or stays where the page itself follows it; a refusal (busy) or a start error says why.
+    static func start(app: AppModel, env: AppEnvironment, _ r: RunRequest, stay: Bool = false) async {
         do {
             try await app.start(r)
-            env.router.open(.run)
+            if !stay { env.router.open(.run) }
         } catch AppModelError.busy {
             tell(String(localized: "Another task is running."), app.busyText ?? "")
         } catch {

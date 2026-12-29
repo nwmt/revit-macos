@@ -102,7 +102,7 @@ Mac: Get Info on a file, Open With, Launcher for RVT, Change All.
 
 - **This project:** `git pull`. Your installed Revit keeps working. New fixes reach it after `./revit rebuild 2025`.
 - **A newer Revit update (2024 and newer):** each Create Installer file names one Revit update. Download a new
-  one from your Autodesk Account into a folder of its own, then in the app choose Maintenance > Update Revit, or run
+  one from your Autodesk Account into a folder of its own, then in the app choose Advanced > Update Revit, or run
   `./revit update 2025 --from <that folder>`. It shows what changes, keeps a restore point, unpacks the new installer
   and installs it, downloading what the installer names. Old installer files in `installers/revit2025` move to
   `installers/revit2025.old`. Roll back brings back the bottle, not the unpacked installer files.

@@ -1,9 +1,9 @@
-// What the version page shows, without a screen: its tabs, the line about fixes, the drafts of its two Apply buttons.
+// What the version page shows, without a screen: its tabs, the line about fixes, the drafts behind Apply, how a save goes.
 // The profile decides through status --json: a tab shows only when the year has its steps.
 import Foundation
 
 public enum VersionTab: String, CaseIterable, Hashable, Sendable {
-    case overview, display, drive, addins, ai, maintenance
+    case display, drive, addins, ai, advanced
 
     public static func of(_ b: Bottle?) -> [VersionTab] {
         let s = b?.settings ?? [:]
@@ -91,13 +91,28 @@ public struct SettingsDraft: Equatable, Sendable {
         }
     }
 
+    public var changesRetina: Bool { changes.contains { $0.hasPrefix("retina=") } }
     public var needsSteelConfirm: Bool { changes.contains("steel=off") }
 
     public func canApply(running: Bool, busy: Bool) -> Bool { !changes.isEmpty && !running && !busy }
 }
 
+/// How the save of a page's settings goes: it runs in the engine like any task, and the tab that sent it
+/// (keys) follows it in place.
+public enum SavePhase: Equatable, Sendable {
+    case idle, saving, failed
+
+    public static func of(watched: WatchedRun?, failure: Failure?, bottle: String, keys: [String]) -> SavePhase {
+        guard let w = watched, case .set(_, bottle, let sent)? = w.record?.request,
+              sent.contains(where: { s in keys.contains { s.hasPrefix("\($0)=") } }) else { return .idle }
+        if w.phase == .running || w.phase == .finishing { return .saving }
+        return failure == nil ? .idle : .failed
+    }
+}
+
 /// Google Drive: the address is typed only when moving to Account, and never kept here after Apply.
 public struct GDriveDraft: Equatable, Sendable {
+    public static let keys = ["gdrive", "gdrive_names"]
     public let mode: String
     public let namesKind: String
     public var picked: String

@@ -63,9 +63,9 @@ enum MainSheet: Identifiable, Equatable {
 @MainActor @Observable final class WindowRouter {
     var pending: Route?
     var place: Place = .home
-    var tab: VersionTab = .overview
+    var tab: VersionTab = .display
     private(set) var sheets = SheetQueue<MainSheet>()
-    var healthWanted = false                // Maintenance runs the check when it next shows
+    var healthWanted = false                // Advanced runs the check when it next shows
 
     var sheet: MainSheet? { sheets.shown }
 
@@ -78,7 +78,7 @@ enum MainSheet: Identifiable, Equatable {
         pending = r
     }
 
-    func page(_ ref: BottleRef, tab t: VersionTab = .overview) {
+    func page(_ ref: BottleRef, tab t: VersionTab = .display) {
         place = .bottle(ref); tab = t; pending = .main
     }
 

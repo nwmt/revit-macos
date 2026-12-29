@@ -16,25 +16,30 @@ struct AddinsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Add-ins of Revit \(String(model.year)) · \(model.bottle)").font(.headline)
-            ForEach(model.rows, id: \.id) { r in row(r) }
-            if !model.loaded { ProgressView() }
-            else if model.rows.isEmpty { Text("No add-ins for Revit \(String(model.year)).").foregroundStyle(.secondary) }
-            if let e = model.error { Text(e).foregroundStyle(.red).textSelection(.enabled) }
-            HStack {
-                Spacer()
-                Button("Install selected") {
-                    Task {
-                        do { try await model.installSelected() } catch { Confirm.tell(String(localized: "Another task is running."), app.busyText ?? "") }
+        Form {
+            Section {
+                ForEach(model.rows, id: \.id) { r in row(r) }
+                if !model.loaded { ProgressView().controlSize(.small) }
+                else if model.rows.isEmpty, model.error == nil { Text("No add-ins for Revit \(String(model.year)).").foregroundStyle(.secondary) }
+                if let e = model.error { Text(e.isEmpty ? String(localized: "Could not read the add-ins.") : e).foregroundStyle(.red).textSelection(.enabled) }
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if myRun || !model.selected.isEmpty {
+                ActionBar {
+                    if myRun { Button("Show progress") { env.router.open(.run) } }
+                    Spacer()
+                    if !model.selected.isEmpty {
+                        Button("Install selected") {
+                            Task {
+                                do { try await model.installSelected() } catch { Confirm.tell(String(localized: "Another task is running."), app.busyText ?? "") }
+                            }
+                        }
+                        .disabled(app.isBusy || model.working).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                     }
                 }
-                .disabled(model.selected.isEmpty || app.isBusy || model.working)
-                .keyboardShortcut(.defaultAction)
             }
-            if myRun { Button("Show progress in Activity") { env.router.open(.run) } }
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
         .routedSheet(isPresented: Binding(get: { license != nil }, set: { if !$0 { license = nil } }), router: env.router) {
             if let l = license {
                 VStack(alignment: .leading, spacing: 12) {
@@ -84,7 +89,7 @@ struct AddinsView: View {
     private func title(_ r: AddinRow) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(r.name)
-            Text(r.tested ? "\(r.about) · tested on Revit \(String(model.year))" : r.about).font(.caption).foregroundStyle(.secondary)
+            Text(r.tested ? r.about : "\(r.about). Not tested on Revit \(String(model.year)).").font(.caption).foregroundStyle(.secondary)
         }
     }
 }

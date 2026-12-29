@@ -113,12 +113,12 @@ private struct ProgramsLeft: View {
                 Text("Programs left running").font(.headline)
                 Spacer()
                 Button("Close these") { close() }.disabled((report?.items ?? []).isEmpty || app.isBusy)
-                Button("Close all of Wine…") { Task { await Confirm.closeAll(app: app); await load() } }.disabled(app.isBusy)
+                Button("Close every Windows program…") { Task { await Confirm.closeAll(app: app); await load() } }.disabled(app.isBusy)
             }
             if let items = report?.items, !items.isEmpty {
                 ForEach(items, id: \.target) { Text($0.line).font(.system(.callout, design: .monospaced)).lineLimit(1) }
             } else { Text("None.").foregroundStyle(.secondary) }
-            Text("Bottles where Revit still runs are left alone. Close all of Wine quits Revit too, without saving.").font(.caption).foregroundStyle(.secondary)
+            Text("“Close these” leaves a running Revit alone. Closing every Windows program quits Revit too, without saving.").font(.caption).foregroundStyle(.secondary)
             if let note { Text(note).font(.caption).foregroundStyle(.orange) }
         }
         .task { await load() }

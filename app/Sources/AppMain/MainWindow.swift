@@ -93,11 +93,51 @@ struct RevitButton: View {
     }
 }
 
-struct StatusPill: View {
-    let status: String
+/// What a Revit is doing, in words.
+struct StateLine: View {
+    let row: HomeRow
+
     var body: some View {
-        Text(StatusWords.of(status)).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 3)
-            .background(color.opacity(0.15), in: Capsule()).foregroundStyle(color)
+        HStack(spacing: 6) {
+            if row.isRunning { Circle().fill(.green).frame(width: 8, height: 8).accessibilityHidden(true) }
+            Text(words).foregroundStyle(row.state == .unfinished ? .orange : .secondary)
+        }
     }
-    private var color: Color { status == "works" ? .green : status == "mostly" ? .orange : .secondary }
+
+    private var words: String {
+        let s = switch row.state {
+        case .ready: String(localized: "Ready")
+        case .starting: String(localized: "Starting…")
+        case .running: String(localized: "Running")
+        case .working: String(localized: "Busy with a task")
+        case .unfinished: String(localized: "Install did not finish")
+        }
+        guard let c = row.caveat, row.state == .ready else { return s }
+        return "\(s) (\(c.lowercased()))"
+    }
+}
+
+/// Open or Show Revit, and the Viewer where the year has one.
+struct OpenButtons: View {
+    let app: AppModel
+    let env: AppEnvironment
+    let row: HomeRow
+
+    var body: some View {
+        switch row.state {
+        case .running(let pids): Button("Show Revit") { RevitActions.show(pids) }.buttonStyle(.borderedProminent)
+        case .starting: Button("Starting…") {}.disabled(true)
+        case .working: Button("Open") {}.disabled(true)
+        case .unfinished: Button("Fix…") { env.router.recover(row.ref) }
+        case .ready:
+            if FileManager.default.fileExists(atPath: AppLinks.viewerApp(year: row.year, bottle: row.bottle, home: FileManager.default.homeDirectoryForCurrentUser).path) {
+                Button("Viewer") { open(viewer: true) }.disabled(app.isBusy).help("Open Revit Viewer")
+            }
+            Button("Open") { open(viewer: false) }.buttonStyle(.borderedProminent)
+        }
+    }
+
+    private func open(viewer: Bool) {
+        Task { await RevitActions.open(app: app, env: env, year: row.year, bottle: row.bottle, viewer: viewer) }
+    }
 }

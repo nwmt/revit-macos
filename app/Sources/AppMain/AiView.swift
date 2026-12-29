@@ -41,46 +41,41 @@ struct AiTab: View {
     }
 
     private func content(_ m: McpModel) -> some View {
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Connections").font(.headline)
+        Form {
+            Section {
                 if m.tokens.isEmpty { Text("No assistant is connected to this Revit.").foregroundStyle(.secondary) }
                 ForEach(m.tokens, id: \.name) { t in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(t.name)
-                            Text("\(t.server) · \(t.tier)").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
+                    LabeledContent {
                         Button("Revoke…") { revoke(m, t) }
-                    }
+                    } label: { SettingLabel(title: "\(t.name)", hint: Text("\(t.server), \(t.tier)")) }
                 }
-                if let p = m.problem { Text(p).font(.callout).foregroundStyle(.red) }
+                if let p = m.problem { Text(p).foregroundStyle(.red) }
                 Button("New connection…") { adding = true }
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Before you connect").font(.headline)
+            } header: { Text("Connections") } footer: {
                 Text("Your assistant sends what it reads from the model to its provider. Anyone using this Mac under your account can connect. A token is a permission, not a lock.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Let an assistant see Revit").font(.headline)
+            Section {
+                LabeledContent {
+                    Button("Show Revit…") { Task { await showToAgent(m) } }.disabled(!bottle.running)
+                } label: {
+                    SettingLabel(title: "Let an assistant see Revit", hint: bottle.running ? Text("For computer use tools.") : Text("For computer use tools. Revit is not running."))
+                }
+                if let s = shown { Text(s) }
+                if let e = showError { Text(e).foregroundStyle(.red) }
+            } footer: {
                 Text("Computer use tools then see Revit's windows, with the model in them, and can press what is on screen. Computer use asks you for its own permission. Revoke does not end this; it ends when Revit quits.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button("Show Revit to computer use…") { Task { await showToAgent(m) } }.disabled(!bottle.running)
-                if !bottle.running { Text("Revit is not running.").font(.caption).foregroundStyle(.secondary) }
-                if let s = shown { Text(s).font(.callout) }
-                if let e = showError { Text(e).font(.callout).foregroundStyle(.red) }
             }
-            DisclosureGroup("Call log") {
-                if m.calls.isEmpty { Text("No calls yet.").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading) }
-                ForEach(Array(m.calls.prefix(200).enumerated()), id: \.offset) { _, c in
-                    HStack(spacing: 10) {
-                        Text(PointTime.text(c.ts ?? "")).font(.caption).foregroundStyle(.secondary)
-                        Text(c.tool ?? "?").font(.callout)
-                        Spacer()
-                        Text(c.client ?? "").font(.caption).foregroundStyle(.secondary)
-                        Text(word(c.outcome)).font(.caption).foregroundStyle(c.outcome == "refused" || c.outcome == "error" ? .red : .secondary)
+            Section {
+                DisclosureGroup("Call log") {
+                    if m.calls.isEmpty { Text("No calls yet.").foregroundStyle(.secondary) }
+                    ForEach(Array(m.calls.prefix(200).enumerated()), id: \.offset) { _, c in
+                        HStack(spacing: 10) {
+                            Text(PointTime.text(c.ts ?? "")).font(.caption).foregroundStyle(.secondary)
+                            Text(c.tool ?? "?").font(.callout)
+                            Spacer()
+                            Text(c.client ?? "").font(.caption).foregroundStyle(.secondary)
+                            Text(word(c.outcome)).font(.caption).foregroundStyle(c.outcome == "refused" || c.outcome == "error" ? .red : .secondary)
+                        }
                     }
                 }
             }

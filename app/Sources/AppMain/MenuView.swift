@@ -73,7 +73,7 @@ struct BottleMenu: View {
             Button("Open Revit Viewer") { Task { await RevitActions.open(app: app, env: env, year: item.year, bottle: item.bottle, viewer: true) } }
                 .disabled(!changes)
         }
-        Button("Revit \(String(item.year)) in \(env.name)…") { env.router.page(ref) }
+        Button("Settings of Revit \(String(item.year))…") { env.router.page(ref) }
         Divider()
         if item.running { Button("Revit not responding?…") { env.router.recover(ref) } }
         Button("Force quit…") { forceQuit() }.disabled(!changes)

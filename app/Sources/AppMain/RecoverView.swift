@@ -1,4 +1,4 @@
-// Revit in trouble: the ladder from the safest step to the last resort, and the recent files a page shows.
+// Revit in trouble: the ladder from the safest step to the last resort.
 import AppCore
 import SwiftUI
 
@@ -17,7 +17,7 @@ struct RecoverSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Revit \(String(ref.year)) is not responding?").font(.title3.bold())
+            Text("Something wrong with Revit \(String(ref.year))?").font(.title3.bold())
             Text("Start at the top. Each step goes further than the one before it.").foregroundStyle(.secondary)
             ForEach(Array(RecoverContent.steps(year: ref.year, running: bottle?.running ?? false, busy: app.isBusy, newest: newest).enumerated()), id: \.offset) { i, s in
                 HStack(alignment: .top, spacing: 12) {
@@ -50,36 +50,11 @@ struct RecoverSheet: View {
         case .closeAll: Task { await Confirm.closeAll(app: app) }
         case .check:
             env.router.healthWanted = true
-            env.router.page(ref, tab: .maintenance)
+            env.router.page(ref, tab: .advanced)
             dismiss()
         case .rollBack(let id): env.router.leaveRecover(then: .rollback(year: ref.year, bottle: ref.bottle, id: id))
         case .report: Task { await Report.copy(app: app, year: ref.year, bottle: ref.bottle, logDir: nil) }
         case .rebuild: env.router.leaveRecover(then: .plan(.rebuild(year: ref.year, bottle: ref.bottle, source: nil)))
-        }
-    }
-}
-
-struct RecentList: View {
-    let env: AppEnvironment
-    let files: [RecentFile]
-    let limit: Int
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(files.prefix(limit).enumerated()), id: \.offset) { _, f in
-                Button {
-                    if let p = f.path { Task { await env.files?.add([URL(fileURLWithPath: p)]) } }
-                } label: {
-                    HStack(spacing: 10) {
-                        Text(f.kind.uppercased()).font(.caption2.bold()).foregroundStyle(.secondary).frame(width: 30)
-                        Text(f.name).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        Text(f.where).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).disabled(f.path == nil)
-            }
         }
     }
 }

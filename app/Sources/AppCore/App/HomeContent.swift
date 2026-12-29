@@ -57,7 +57,7 @@ public struct HomeContent: Equatable, Sendable {
         }
     }
 
-    private static func rows(status: EngineStatus?, watched w: WatchedRun?, starting: Set<String>) -> [HomeRow] {
+    public static func rows(status: EngineStatus?, watched w: WatchedRun?, starting: Set<String>) -> [HomeRow] {
         let bottles = status?.bottles ?? []
         let active = w.map { $0.phase == .running || $0.phase == .finishing } ?? false
         let busy = active ? w?.state.bottle ?? w?.record?.request.bottle : nil

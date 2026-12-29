@@ -123,48 +123,15 @@ private struct RevitRow: View {
                     Text("Revit \(String(row.year))").font(.system(size: 24, weight: .semibold)).fontWidth(.expanded)
                     if row.showsBottle { Text(row.bottle).foregroundStyle(.secondary) }
                 }
-                HStack(spacing: 6) {
-                    if row.isRunning { Circle().fill(.green).frame(width: 8, height: 8).accessibilityHidden(true) }
-                    Text(words).foregroundStyle(row.state == .unfinished ? .orange : .secondary)
-                }
+                StateLine(row: row)
             }
             Spacer()
-            main.controlSize(.large)
-            Button { env.router.page(row.ref, tab: .display) } label: { Image(systemName: "gearshape") }
+            OpenButtons(app: app, env: env, row: row).controlSize(.large)
+            Button { env.router.page(row.ref) } label: { Image(systemName: "gearshape") }
                 .controlSize(.large).help("Settings of Revit \(String(row.year))")
                 .accessibilityLabel("Settings of Revit \(String(row.year))")
         }
         .padding(.horizontal, 20).padding(.vertical, 16)
-    }
-
-    private var words: String {
-        let s = switch row.state {
-        case .ready: String(localized: "Ready")
-        case .starting: String(localized: "Starting…")
-        case .running: String(localized: "Running")
-        case .working: String(localized: "Busy with a task")
-        case .unfinished: String(localized: "Install did not finish")
-        }
-        guard let c = row.caveat, row.state == .ready else { return s }
-        return "\(s) (\(c.lowercased()))"
-    }
-
-    @ViewBuilder private var main: some View {
-        switch row.state {
-        case .running(let pids): Button("Show Revit") { RevitActions.show(pids) }.buttonStyle(.borderedProminent)
-        case .starting: Button("Starting…") {}.disabled(true)
-        case .working: Button("Open") {}.disabled(true)
-        case .unfinished: Button("Fix…") { env.router.recover(row.ref) }
-        case .ready:
-            if FileManager.default.fileExists(atPath: AppLinks.viewerApp(year: row.year, bottle: row.bottle, home: FileManager.default.homeDirectoryForCurrentUser).path) {
-                Button("Viewer") { open(viewer: true) }.disabled(app.isBusy).help("Open Revit Viewer")
-            }
-            Button("Open") { open(viewer: false) }.buttonStyle(.borderedProminent)
-        }
-    }
-
-    private func open(viewer: Bool) {
-        Task { await RevitActions.open(app: app, env: env, year: row.year, bottle: row.bottle, viewer: viewer) }
     }
 }
 

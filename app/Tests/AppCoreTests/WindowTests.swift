@@ -36,10 +36,10 @@ let bottle2027 = #"{"name":"rvt2027-a","year":"2027","revit":true,"running":fals
 }
 
 @Test func tabsFollowTheProfile() {
-    #expect(VersionTab.of(bottle()) == [.overview, .display, .drive, .addins, .ai, .maintenance])
-    #expect(VersionTab.of(bottle("rvt2020-a", "2020", settings: ["retina": "on", "keys": "mac", "gdrive": "auto"])) == [.overview, .display, .drive, .addins, .ai, .maintenance])
-    #expect(VersionTab.of(bottle("rvt2025-a", "2025", settings: ["gdrive": "auto"])) == [.overview, .drive, .addins, .ai, .maintenance])
-    #expect(VersionTab.of(bottle("x", "2025", settings: [:], support: nil)) == [.overview, .addins, .ai, .maintenance])
+    #expect(VersionTab.of(bottle()) == [.display, .drive, .addins, .ai, .advanced])
+    #expect(VersionTab.of(bottle("rvt2020-a", "2020", settings: ["retina": "on", "keys": "mac", "gdrive": "auto"])) == [.display, .drive, .addins, .ai, .advanced])
+    #expect(VersionTab.of(bottle("rvt2025-a", "2025", settings: ["gdrive": "auto"])) == [.drive, .addins, .ai, .advanced])
+    #expect(VersionTab.of(bottle("x", "2025", settings: [:], support: nil)) == [.addins, .ai, .advanced])
 }
 
 @Test func pointTimes() {
@@ -70,6 +70,28 @@ let bottle2027 = #"{"name":"rvt2027-a","year":"2027","revit":true,"running":fals
     #expect(d.changes == ["retina=off", "keys=windows"])
     #expect(d.canApply(running: false, busy: false)); #expect(!d.canApply(running: true, busy: false)); #expect(!d.canApply(running: false, busy: true))
     #expect(!d.needsSteelConfirm)
+}
+
+@Test func theRetinaNoteComesOnlyWithARetinaChange() {
+    var d = SettingsDraft(settings2027)
+    d.picked["keys"] = "windows"; #expect(!d.changesRetina)
+    d.picked["retina"] = "off"; #expect(d.changesRetina)
+}
+
+@Test func savingIsOfTheSettingsRunOfThisBottle() {
+    let set = RunRequest.set(year: 2027, bottle: "rvt2027-a", settings: ["retina=off"])
+    let started = [EngineEvent.start(runID: "a", command: "set", year: 2027, bottle: "rvt2027-a", pid: 1)]
+    let broke = Failure.failed(at: "retina", text: "x", logDir: "")
+    func phase(_ w: WatchedRun?, _ f: Failure? = nil, _ b: String = "rvt2027-a") -> SavePhase { SavePhase.of(watched: w, failure: f, bottle: b, keys: SettingsDraft.keys) }
+    #expect(phase(nil) == .idle)
+    #expect(phase(run(set, events: started)) == .saving); #expect(phase(run(set, phase: .finishing, events: started)) == .saving)
+    #expect(phase(run(set, events: started), nil, "rvt2020-a") == .idle)
+    #expect(phase(run(set, phase: .ended, events: started)) == .idle)
+    #expect(phase(run(set, phase: .ended, events: started), broke) == .failed)
+    #expect(phase(run(install, phase: .ended, events: [startInstall]), broke, "rvt2025-a") == .idle)
+    #expect(SavePhase.of(watched: run(set, phase: .ended, events: started), failure: broke, bottle: "rvt2027-a", keys: GDriveDraft.keys) == .idle)
+    let drive = RunRequest.set(year: 2027, bottle: "rvt2027-a", settings: ["gdrive_names=ru"])
+    #expect(SavePhase.of(watched: run(drive, events: started), failure: nil, bottle: "rvt2027-a", keys: GDriveDraft.keys) == .saving)
 }
 
 @Test func steelOffAlwaysAsksAndTheCostIsPlain() {
