@@ -142,7 +142,12 @@ private struct RevitRow: View {
                     Text("Revit \(String(row.year))").font(.system(size: 24, weight: .semibold)).fontWidth(.expanded)
                     if row.showsBottle { Text(row.bottle).foregroundStyle(.secondary) }
                 }
-                StateLine(row: row)
+                HStack(spacing: 8) {
+                    StateLine(row: row)
+                    if env.signingIn.contains(row.bottle), row.state == .starting || row.isRunning {
+                        Button("How to sign in") { env.router.show(.signInGuide(row.ref)) }.buttonStyle(.link)
+                    }
+                }
                 if row.state != .working, env.drafts.unapplied(in: row.bottle) {
                     Text("Changed settings are not applied yet.").font(.callout).foregroundStyle(.orange)
                 }

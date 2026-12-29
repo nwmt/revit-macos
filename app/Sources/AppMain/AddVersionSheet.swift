@@ -483,11 +483,12 @@ struct InstallProgressView: View {
     }
 }
 
-/// Before the first Open of a bottle after its install: how this Revit signs in.
+/// How this Revit signs in: before its first Open after an install, and again whenever asked for (guide).
 struct SignInSheet: View {
     let app: AppModel
     let env: AppEnvironment
     let request: OpenRequest
+    var guide = false
     @State private var never = false
 
     var body: some View {
@@ -497,7 +498,7 @@ struct SignInSheet: View {
                                 idmgrBottles: bottles.filter { $0.support?.signin == "idmgr" }.map(\.name))
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("One thing to know about signing in").font(.title2.bold())
+                Text(guide ? "How to sign in to Revit \(String(request.year))" : "One thing to know about signing in").font(.title2.bold())
                 Text(t.browser ? "Revit signs in through your Mac's browser. At the end, the browser asks which app should open the link."
                      : "Revit \(String(request.year)) signs in in its own window.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -515,10 +516,15 @@ struct SignInSheet: View {
                     .padding(12).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
             }
             HStack {
-                Toggle("Don't show this again", isOn: $never)
-                Spacer()
-                Button("Cancel", role: .cancel) { env.router.close() }.keyboardShortcut(.cancelAction)
-                Button(request.viewer ? "Open Revit Viewer" : "Open Revit \(String(request.year))") { open() }.keyboardShortcut(.defaultAction)
+                if guide {
+                    Spacer()
+                    Button("Done") { env.router.close() }.keyboardShortcut(.defaultAction)
+                } else {
+                    Toggle("Don't show this again", isOn: $never)
+                    Spacer()
+                    Button("Cancel", role: .cancel) { env.router.close() }.keyboardShortcut(.cancelAction)
+                    Button(request.viewer ? "Open Revit Viewer" : "Open Revit \(String(request.year))") { open() }.keyboardShortcut(.defaultAction)
+                }
             }
         }
         .padding(24).frame(width: 600, alignment: .topLeading)
@@ -532,6 +538,7 @@ struct SignInSheet: View {
             Task {
                 await app.refresh()   // the run record of a fresh install may have come only now
                 hint.mark(bottle: r.bottle, builtTime: app.status?.bottles.first { $0.name == r.bottle }?.built?.time)
+                env.signingIn.insert(r.bottle)
                 await RevitActions.start(app: app, year: r.year, bottle: r.bottle, viewer: r.viewer)
             }
         }

@@ -49,6 +49,7 @@ enum MainSheet: Identifiable, Equatable {
     case recover(BottleRef)
     case addVersion
     case signIn(OpenRequest)
+    case signInGuide(BottleRef)
 
     var id: String {
         switch self {
@@ -56,6 +57,7 @@ enum MainSheet: Identifiable, Equatable {
         case .recover(let r): "recover\(r.id)"
         case .addVersion: "addVersion"
         case .signIn(let o): "signIn\(o.year)\(o.bottle)\(o.viewer)"
+        case .signInGuide(let r): "signInGuide\(r.id)"
         }
     }
 }

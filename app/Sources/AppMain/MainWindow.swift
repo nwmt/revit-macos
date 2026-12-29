@@ -35,6 +35,7 @@ struct MainWindow: View {
             case .recover(let ref): RecoverSheet(app: app, env: env, ref: ref)
             case .addVersion: if let w = env.wizard { AddVersionSheet(wizard: w, app: app, env: env) }
             case .signIn(let o): SignInSheet(app: app, env: env, request: o)
+            case .signInGuide(let r): SignInSheet(app: app, env: env, request: OpenRequest(year: r.year, bottle: r.bottle), guide: true)
             }
         }
     }

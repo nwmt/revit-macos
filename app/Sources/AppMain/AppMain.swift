@@ -55,6 +55,8 @@ struct AppMain: App {
 @MainActor @Observable final class AppEnvironment {
     let router = WindowRouter()
     var drafts = Drafts()
+    /// The Revits whose sign-in steps were shown before this start: the way back to them stays until they quit.
+    var signingIn: Set<String> = []
     let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ProcessInfo.processInfo.processName
     let repo = Bundle.main.object(forInfoDictionaryKey: "AppRepository") as? String ?? ""
     let app: AppModel?
@@ -173,7 +175,11 @@ struct MenuLabel: View {
             .task { await run() }
             .onChange(of: env.router.pending) { go() }
             .onChange(of: env.app?.watched?.phase) { saved() }
-            .onChange(of: env.app?.status?.bottles) { env.drafts.settle(env.app?.status?.bottles ?? []) }
+            .onChange(of: env.app?.status?.bottles) {
+                let b = env.app?.status?.bottles ?? []
+                env.drafts.settle(b)
+                env.signingIn.formIntersection(b.filter(\.running).map(\.name) + (env.app?.revitStarting.keys.map { $0 } ?? []))
+            }
     }
 
     private func saved() {

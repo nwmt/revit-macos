@@ -34,7 +34,11 @@ struct RecoverSheet: View {
                     }
                 }
             }
-            HStack { Spacer(); Button("Close", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction) }
+            HStack {
+                Button("How to sign in…") { env.router.close { env.router.show(.signInGuide(ref)) } }
+                Spacer()
+                Button("Close", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+            }
         }
         .padding(20).frame(width: 620, alignment: .topLeading)
     }
