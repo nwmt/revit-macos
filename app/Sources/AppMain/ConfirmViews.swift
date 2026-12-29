@@ -16,9 +16,10 @@ import SwiftUI
         return a.runModal() == .alertFirstButtonReturn
     }
 
-    static func stopInstall() -> Bool {
-        ask(String(localized: "Stop the install?"),
-            String(localized: "What is downloaded stays. The Revit that is being installed cannot be used until it is installed again."),
+    static func stopInstall(_ r: RunRequest?) -> Bool {
+        let after = if case .install? = r { String(localized: "The Revit that is being installed cannot be used until it is installed again.") }
+            else { String(localized: "This Revit cannot be used until you rebuild it or roll it back.") }
+        return ask(String(localized: "Stop the install?"), String(localized: "What is downloaded stays.") + " " + after,
             button: String(localized: "Stop install"), keep: String(localized: "Keep installing"), destructive: true)
     }
 
@@ -55,7 +56,7 @@ import SwiftUI
     static func start(app: AppModel, env: AppEnvironment, _ r: RunRequest, stay: Bool = false) async {
         do {
             try await app.start(r)
-            if !stay { env.router.open(.run) }
+            if !stay { env.showRun() }
         } catch AppModelError.busy {
             tell(String(localized: "Another task is running."), app.busyText ?? "")
         } catch {

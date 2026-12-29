@@ -146,7 +146,7 @@ import Testing
     }
 
     @Test func launchOffersAddRevit() {
-        #expect(LaunchRoute.pick(activeRun: false, forFile: false, loginItem: false, noBottles: true, busy: false, showInDock: true) == .addVersion)
+        #expect(LaunchRoute.pick(activeRun: false, endedRun: false, forFile: false, loginItem: false, noBottles: true, busy: false, showInDock: true) == .addVersion)
     }
 
     // MARK: one sheet at a time

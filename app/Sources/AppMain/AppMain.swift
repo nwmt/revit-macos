@@ -66,6 +66,7 @@ struct AppMain: App {
     let theme: ThemeSync?
     let files: FileOpenModel?
     let warm: WarmModel?
+    @ObservationIgnored private let notifier: UserNotifier?
     /// What the menu shows. Rebuilding an open menu closes its submenus, so it is updated only while no menu is open
     /// (AppKit says when menu tracking begins and ends) and only when it differs.
     private(set) var menu: MenuContent?
@@ -84,6 +85,12 @@ struct AppMain: App {
     func windowGone() {
         openWindows = max(0, openWindows - 1)
         dockChoiceChanged()
+    }
+
+    /// An install has its own screen; any other task shows in Activity.
+    func showRun() {
+        guard let ctx = app?.watchedInstall else { router.open(.run); return }
+        if router.sheet == .addVersion, wizard?.installCtx == ctx { router.open(.main) } else { router.show(.install(ctx)) }
     }
 
     func dockChoiceChanged() {
@@ -119,11 +126,12 @@ struct AppMain: App {
     init() {
         let env = ProcessInfo.processInfo.environment
         if let engine = EngineLocator.find(resources: Bundle.main.resourceURL, env: env) {
-            let notifier = UserNotifier(router: router)
+            let notifier = UserNotifier()
             // REVIT_DATA (dev, the demo) wins over the data folder the bundled engine reports
             let m = AppModel(engine: ProcessEngine(engine: engine, environment: EngineEnvironment.make(from: env)),
                            defaults: .standard, notifier: notifier, dataOverride: env["REVIT_DATA"].map { URL(fileURLWithPath: $0) })
             app = m
+            self.notifier = notifier
             wizard = WizardModel(app: m, system: MacSystemActions())
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
             settings = SettingsModel(app: m, login: LoginItemService(), updates: UpdateChecker(repo: repo, current: version, fetch: Self.fetch),
@@ -143,6 +151,7 @@ struct AppMain: App {
             LaunchInfo.quitting = { w.cancel(); TokenClipboard.shared.clear() }
         } else {
             app = nil
+            notifier = nil
             warm = nil
             wizard = nil
             settings = nil
@@ -150,6 +159,7 @@ struct AppMain: App {
             theme = nil
             files = nil
         }
+        notifier?.showRun = { [weak self] in self?.showRun() }
         LaunchInfo.reopen = { [router] in router.open(.main) }
         FileInbox.receive = { [weak self] urls in Task { await self?.files?.add(urls) } }
         // the Mac turned light or dark: Revit 2027 follows (ThemeSync)
@@ -202,9 +212,9 @@ struct MenuLabel: View {
         await env.trackpad?.start()
         env.syncMenu()
         if app.status?.app?.placement == "move" { Placement.ask(name: env.name) }
-        switch LaunchRoute.pick(activeRun: app.watched != nil, forFile: FileInbox.opened, loginItem: LaunchInfo.loginItem,
+        switch LaunchRoute.pick(activeRun: app.watched != nil && app.watched?.phase != .ended, endedRun: app.watched?.phase == .ended, forFile: FileInbox.opened, loginItem: LaunchInfo.loginItem,
                                 noBottles: (app.status?.bottles ?? []).isEmpty, busy: app.isBusy, showInDock: SettingsModel.showsInDock(.standard)) {
-        case .activity: env.router.open(.run)
+        case .activity: env.showRun()
         case .addVersion: env.router.addVersion()
         case .main: env.router.open(.main)
         case .nothing: break

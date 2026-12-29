@@ -198,9 +198,11 @@ public struct Drafts: Equatable, Sendable {
 public enum LaunchRoute: Equatable, Sendable {
     case activity, addVersion, main, nothing
 
-    public static func pick(activeRun: Bool, forFile: Bool, loginItem: Bool, noBottles: Bool, busy: Bool, showInDock: Bool) -> LaunchRoute {
+    /// endedRun: a run ended while the app was away, and no one has seen how.
+    public static func pick(activeRun: Bool, endedRun: Bool, forFile: Bool, loginItem: Bool, noBottles: Bool, busy: Bool, showInDock: Bool) -> LaunchRoute {
         if activeRun { return .activity }
         if forFile { return .nothing }
+        if endedRun && !loginItem { return .activity }
         if noBottles && !busy && !loginItem { return .addVersion }
         if loginItem || !showInDock { return .nothing }
         return .main

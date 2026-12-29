@@ -34,6 +34,7 @@ struct MainWindow: View {
             case .plan(let r): PlanSheet(app: app, env: env, request: r)
             case .recover(let ref): RecoverSheet(app: app, env: env, ref: ref)
             case .addVersion: if let w = env.wizard { AddVersionSheet(wizard: w, app: app, env: env) }
+            case .install(let ctx): InstallProgressView(ctx: ctx, app: app, env: env, reopened: true).frame(width: 640, height: 540)
             case .signIn(let o): SignInSheet(app: app, env: env, request: o)
             case .signInGuide(let r): SignInSheet(app: app, env: env, request: OpenRequest(year: r.year, bottle: r.bottle), guide: true)
             }

@@ -207,8 +207,8 @@ private struct NoticeRow: View {
                     Text(title)
                     if let percent { ProgressView(value: Double(percent), total: 100) } else { ProgressView().progressViewStyle(.linear) }
                 }
-                Button("Details") { env.router.open(.run) }
-            case .failed(let title): warning(title, "Details") { env.router.open(.run) }
+                Button("Details") { env.showRun() }
+            case .failed(let title): warning(title, "Details") { env.showRun() }
             case .noCrossOver: warning(String(localized: "CrossOver is not on this Mac, so Revit cannot start."), "Set up…") { env.router.addVersion(repair: true) }
             case .noRosetta: warning(String(localized: "Rosetta is not on this Mac, so Revit cannot start."), "Set up…") { env.router.addVersion(repair: true) }
             case .trackpad(let title): warning(title, "Settings…") { env.router.open(.settings) }

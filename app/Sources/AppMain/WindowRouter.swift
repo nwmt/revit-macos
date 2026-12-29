@@ -48,6 +48,7 @@ enum MainSheet: Identifiable, Equatable {
     case plan(SheetRequest)
     case recover(BottleRef)
     case addVersion
+    case install(URL)                       // the run folder of an install that is watched
     case signIn(OpenRequest)
     case signInGuide(BottleRef)
 
@@ -56,6 +57,7 @@ enum MainSheet: Identifiable, Equatable {
         case .plan(let s): s.id
         case .recover(let r): "recover\(r.id)"
         case .addVersion: "addVersion"
+        case .install(let ctx): "install\(ctx.path)"
         case .signIn(let o): "signIn\(o.year)\(o.bottle)\(o.viewer)"
         case .signInGuide(let r): "signInGuide\(r.id)"
         }

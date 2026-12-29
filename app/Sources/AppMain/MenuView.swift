@@ -17,7 +17,7 @@ struct MenuView: View {
         }
         if !m.bottles.isEmpty { Divider() }
         if let a = m.activity {
-            Button(a.isFailure ? "⚠︎ \(a.title)" : a.title) { env.router.open(.run) }
+            Button(a.isFailure ? "⚠︎ \(a.title)" : a.title) { env.showRun() }
             Divider()
         }
         if let t = m.trackpad {

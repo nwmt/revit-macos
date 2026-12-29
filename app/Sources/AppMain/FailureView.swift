@@ -5,7 +5,7 @@ import AppCore
 import SwiftUI
 
 /// Where a result's buttons lead. Activity: as always. A sheet: each closes the sheet first, and what it leads to comes
-/// once the sheet is gone; a Retry that starts a run leads to Activity (the sheet follows only its own run).
+/// once the sheet is gone.
 struct ResultNav {
     let addins: (BottleRef) -> Void
     let addVersion: () -> Void
@@ -20,7 +20,7 @@ struct ResultNav {
     @MainActor static func sheet(_ app: AppModel, _ env: AppEnvironment) -> ResultNav {
         let r = env.router
         return ResultNav(addins: { ref in r.close { r.open(.addins(ref)) } }, addVersion: { r.close { r.addVersion() } },
-                         retry: { req in r.close { retry(req, app, env); if SheetRequest.of(req, bottleExists: true) == nil { r.open(.run) } } },
+                         retry: { req in r.close { retry(req, app, env) } },
                          close: nil)
     }
 
@@ -73,7 +73,7 @@ struct FailureView: View {
             case .partial(let steps, let log, let downloadFailed):
                 Text("Done, but some steps failed.").font(.headline)
                 Text("Revit may still work. Failed: \(steps.joined(separator: ", "))")
-                if let r = app.retryRequest, isInstall(r) {
+                if let r = app.retryRequest, r.installs {
                     Button("Choose add-ins…") { nav.addins(BottleRef(year: r.year, bottle: r.bottle)) }
                 }
                 actions(log: log, retry: downloadFailed)

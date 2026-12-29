@@ -294,13 +294,31 @@ let endOK = #"{"event":"end","exit_code":0,"result":"ok","failed_action":"","fai
         #expect(changed.on)
     }
 
-    @Test func launchLeavesAnEndedLastRunAlone() async throws {
+    @Test func launchShowsAnInstallThatEndedMeanwhileOnce() async throws {
         let h = Harness()
         let c = h.folder("app-done", eventLines("install-ok.ndjson"))
         h.save(RunRecord(ctx: c.path, runID: "app-done", request: install, pid: 999, pidStart: "x"))
         await h.fake.setStatus([statusOut()])
         await h.model.launch()
-        #expect(h.model.watched == nil); #expect(h.notifier.posts.isEmpty)
+        #expect(h.model.watched?.phase == .ended); #expect(h.model.watched?.succeeded == true); #expect(h.model.watchedInstall?.path == c.path)
+        #expect(h.notifier.posts.count == 1); #expect(!h.model.isBusy)
+        let again = h.newModel()
+        await again.launch()
+        #expect(again.watched == nil)
+    }
+
+    @Test func launchShowsAFailureThatCameMeanwhileAndNoSmallSuccess() async throws {
+        func after(_ r: RunRequest, _ code: Int, _ result: String) async -> AppModel {
+            let h = Harness()
+            let c = h.folder("app-x", [#"{"event":"end","exit_code":\#(code),"result":"\#(result)","failed_action":"","failed_steps":[],"log_dir":"/l","reason":null}"#])
+            h.save(RunRecord(ctx: c.path, runID: "app-x", request: r, pid: 999, pidStart: "x"))
+            await h.fake.setStatus([statusOut()])
+            await h.model.launch()
+            return h.model
+        }
+        let set = RunRequest.set(year: 2027, bottle: "rvt2027-a", settings: ["retina=off"])
+        #expect(await after(set, 1, "failed").failure != nil); #expect(await after(set, 0, "ok").watched == nil)
+        #expect(await after(.check(year: 2027, bottle: "rvt2027-a", source: nil), 1, "failed").watched == nil)
     }
 
     @Test func cancelInterruptsWhenEverythingMatches() async throws {

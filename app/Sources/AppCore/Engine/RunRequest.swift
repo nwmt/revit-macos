@@ -31,6 +31,11 @@ public enum RunRequest: Codable, Equatable, Sendable {
         switch self { case .remove, .rebuild, .update, .rollback, .clearPoints: true; default: false }
     }
 
+    /// Runs the whole install: its phases have a screen of their own.
+    public var installs: Bool {
+        switch self { case .install, .rebuild, .update: true; default: false }
+    }
+
     /// What may be written down: a Google account's address stays in memory.
     public var persistable: RunRequest {
         switch self {

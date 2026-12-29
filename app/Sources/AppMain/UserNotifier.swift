@@ -1,15 +1,14 @@
 // The notifications (the end of a run, a new version), through UserNotifications; permission is asked at the first one.
-// Clicking a run's opens Activity, a new version's its release page.
+// Clicking a run's shows that run, a new version's its release page.
 import AppCore
 import AppKit
 import UserNotifications
 
 @MainActor final class UserNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
-    let router: WindowRouter
+    var showRun: (() -> Void)?
     private var asked = false
 
-    init(router: WindowRouter) {
-        self.router = router
+    override init() {
         super.init()
         if Self.bundled { UNUserNotificationCenter.current().delegate = self }
     }
@@ -35,7 +34,7 @@ import UserNotifications
         let info = response.notification.request.content.userInfo
         let release = NotificationLink.isRelease(info) ? NotificationLink.url(from: info) : nil
         await MainActor.run {
-            if let release { NSWorkspace.shared.open(release) } else { router.open(.run) }   // a new version: its page; a run: progress
+            if let release { NSWorkspace.shared.open(release) } else { showRun?() }   // a new version: its page; a run: progress
         }
     }
 

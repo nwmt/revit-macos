@@ -87,7 +87,7 @@ struct RunWindow: View {
     }
 
     private func cancel() {
-        if let r = app.watched?.record?.request, isInstall(r), !Confirm.stopInstall() { return }
+        if let r = app.watched?.record?.request, r.installs, !Confirm.stopInstall(r) { return }
         cancelling = true
         Task {
             if case .refused(let why) = await app.cancel() { refusal = why } else { refusal = nil }
@@ -116,7 +116,7 @@ struct ResultView: View {
             let kind = run.state.end?.kind
             VStack(alignment: .leading, spacing: 8) {
                 Text(kind == .stopped ? "Stopped." : "Done.").font(.headline)
-                if kind == .ok, let r = run.record?.request, isInstall(r) {
+                if kind == .ok, let r = run.record?.request, r.installs {
                     HStack {
                         let b = app.status?.bottles.first { $0.name == r.bottle }
                         RevitButton(app: app, env: env, year: r.year, bottle: r.bottle, running: b?.running ?? false, pids: b?.revitPids ?? [], blocked: false)
@@ -130,8 +130,4 @@ struct ResultView: View {
             Text("The task did not end well. Its log has the details.").foregroundStyle(.secondary)   // details closed
         }
     }
-}
-
-func isInstall(_ r: RunRequest) -> Bool {
-    switch r { case .install, .rebuild: true; default: false }
 }

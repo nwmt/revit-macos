@@ -53,6 +53,9 @@ public enum CleanupAnswer: Equatable, Sendable { case report(CleanupReport), ref
 
     var watchedIsActive: Bool { watched.map { $0.phase == .running || $0.phase == .finishing } ?? false }
 
+    /// The folder of the watched run when it is an install of this app's.
+    public var watchedInstall: URL? { watched.flatMap { $0.record?.request.installs == true ? $0.ctx : nil } }
+
     /// What holds the lock, while no run of the app's is being watched.
     public var busyText: String? {
         guard let s = status, s.busy.busy, !watchedIsActive else { return nil }
@@ -247,7 +250,12 @@ public enum CleanupAnswer: Equatable, Sendable { case report(CleanupReport), ref
             let ctx = URL(fileURLWithPath: r.ctx)
             var peek = NDJSONReader(url: ctx.appending(path: "events.ndjson"))
             let events = (try? peek.readNew()) ?? []
-            guard !events.isEmpty, !events.contains(where: { if case .end = $0 { true } else { false } }) else { return }
+            guard !events.isEmpty else { return }
+            // it ended while the app was away: an install shows how, anything else only when it did not go well
+            if let end = RunState.replay(events).end {
+                let well = end.kind == .ok || end.kind == .stopped
+                guard !Self.isCheck(r.request), r.request.installs || !well else { defaults.removeObject(forKey: Self.recordKey); return }
+            }
             watch(ctx, record: r, supervisor: (r.pid, r.pidStart))
             await poll()
         }

@@ -12,7 +12,7 @@ struct AddVersionSheet: View {
 
     var body: some View {
         Group {
-            if wizard.installCtx != nil { InstallProgressView(wizard: wizard, app: app, env: env) }
+            if let ctx = wizard.installCtx { InstallProgressView(ctx: ctx, app: app, env: env) }
             else {
                 switch wizard.page {
                 case .loading: loading
@@ -365,16 +365,17 @@ private struct InstallPage: View {
     }
 }
 
-/// The install the sheet started: its phases, then the end. Only that run: once another one is watched, Activity has it.
+/// One install: its phases, then the end. Only that run: once another one is watched, Activity has it.
 struct InstallProgressView: View {
-    let wizard: WizardModel
+    let ctx: URL
     let app: AppModel
     let env: AppEnvironment
+    var reopened = false                       // from Details: Done puts the failure away, as Close does in Activity
     @State private var refusal: String?
     @State private var cancelling = false
 
     var body: some View {
-        if let w = app.watched, w.ctx == wizard.installCtx {
+        if let w = app.watched, w.ctx == ctx {
             run(w)
         } else {
             VStack(spacing: 14) {
@@ -468,13 +469,13 @@ struct InstallProgressView: View {
                     }
                 }.keyboardShortcut(.defaultAction)
             } else {
-                Button("Done") { env.router.close() }.keyboardShortcut(.defaultAction)
+                Button("Done") { env.router.close(); if reopened { app.dismissFailure() } }.keyboardShortcut(.defaultAction)
             }
         }
     }
 
     private func cancel() {
-        guard Confirm.stopInstall() else { return }
+        guard Confirm.stopInstall(app.watched?.record?.request) else { return }
         cancelling = true
         Task {
             if case .refused(let why) = await app.cancel() { refusal = why } else { refusal = nil }
@@ -533,7 +534,7 @@ struct SignInSheet: View {
     private func open() {
         let hint = SignInHint(defaults: .standard)
         if never { hint.turnOff() }
-        let r = request, app = app
+        let r = request, app = app, env = env
         env.router.close {
             Task {
                 await app.refresh()   // the run record of a fresh install may have come only now
