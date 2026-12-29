@@ -43,8 +43,11 @@ struct AddVersionSheet: View {
 
     private var loading: some View {
         SheetPage(title: "Add Revit") {
-            if let e = app.engineError { Text(e).foregroundStyle(.red).textSelection(.enabled) }
-            else { ProgressView().frame(maxWidth: .infinity).padding(.top, 120) }
+            if let e = app.statusProblem {
+                Text("Could not check this Mac.").font(.headline)
+                if !e.isEmpty { Text(e).foregroundStyle(.secondary).textSelection(.enabled) }
+                Button("Try again") { Task { await app.refresh() } }
+            } else { ProgressView().frame(maxWidth: .infinity).padding(.top, 120) }
         } footer: {
             Spacer()
             Button("Cancel", role: .cancel) { env.router.close() }.keyboardShortcut(.cancelAction)
@@ -346,7 +349,12 @@ private struct InstallPage: View {
     private static let storage = URL(string: "x-apple.systempreferences:com.apple.settings.Storage")!
 
     private func space(_ s: SpaceShort) -> LocalizedStringKey {
-        if let p = s.place { return "The install can put up to \(s.need) GB on the disk of \(p), and it has \(s.free) GB free. Free about \(s.missing) GB there, then check again." }
+        switch s.holds {
+        case .revit?: return "The disk Revit goes to has \(s.free) GB free, and Revit can take up to \(s.need) GB. Free about \(s.missing) GB there, then check again."
+        case .installers?: return "The disk with the installer files has \(s.free) GB free, and they can take up to \(s.need) GB. Free about \(s.missing) GB there, then check again."
+        case .both?: return "The disk Revit and the installer files go to has \(s.free) GB free, and they can take up to \(s.need) GB. Free about \(s.missing) GB there, then check again."
+        case nil: break
+        }
         return "The install can take up to \(s.need) GB, and this Mac has \(s.free) GB free. Free about \(s.missing) GB, then check again. If the disk fills up, the install stops."
     }
 

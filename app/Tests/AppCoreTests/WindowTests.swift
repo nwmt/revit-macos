@@ -135,6 +135,7 @@ let bottle2027 = #"{"name":"rvt2027-a","year":"2027","revit":true,"running":fals
     #expect(p(none: true) == .addVersion); #expect(p(login: true, none: true) == .nothing); #expect(p(none: true, busy: true) == .main)
     #expect(p(ended: true) == .activity); #expect(p(ended: true, dock: false) == .activity)
     #expect(p(ended: true, login: true) == .nothing); #expect(p(ended: true, file: true) == .nothing)
+    #expect(LaunchRoute.noBottles(nil) == false)   // not read is not none: home says so and offers to try again
     #expect(p(login: true) == .nothing); #expect(p(dock: false) == .nothing); #expect(p(none: true, dock: false) == .addVersion)
 }
 

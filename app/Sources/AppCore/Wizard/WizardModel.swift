@@ -20,6 +20,11 @@ public struct SpaceShort: Hashable, Sendable {
     public let free, need: Int             // GB
     public let place: String?              // what goes to that disk, when the install uses several
     public var missing: Int { need - free }
+    public enum Holds: Sendable { case revit, installers, both }
+    public var holds: Holds? {
+        guard let p = place else { return nil }
+        return !p.contains("the bottles") ? .installers : p.contains("installers/") ? .both : .revit
+    }
 
     public init(free: Int, need: Int, place: String?) { self.free = free; self.need = need; self.place = place }
 
@@ -77,7 +82,11 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
 
     /// What this showing is for, before anything is chosen in it.
     public func begin(year y: Int?, repair r: Bool = false) {
-        guard installer == nil, installCtx == nil else { return }
+        guard installCtx == nil else { return }
+        if let i = installer {   // a file wants another Revit while this one waits for Install
+            guard let y, y != i.year, InstallerGuide.all.contains(where: { $0.year == y }) else { return }
+            back()
+        }
         repair = r
         if let y, InstallerGuide.all.contains(where: { $0.year == y }) { year = y }
     }
@@ -215,7 +224,7 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
         let closed = await Task.detached { Self.isClosed(folder) }.value   // off the main thread: macOS may ask the person first
         guard my == session else { return }
         guard !closed else {
-            errors[.installer] = String(localized: "macOS did not let the launcher read \(folder.lastPathComponent). Press Choose… and pick the file, or allow it in System Settings, Privacy & Security, Files and Folders.")
+            errors[.installer] = String(localized: "macOS did not let the launcher read \(folder.lastPathComponent). Press Choose… and pick that folder, or allow it in System Settings, Privacy & Security, Files and Folders.")
             return
         }
         let found = await app.query(["find-installer", folder.path, String(wanted), "--json"])

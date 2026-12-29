@@ -202,6 +202,8 @@ public struct Drafts: Equatable, Sendable {
 public enum LaunchRoute: Equatable, Sendable {
     case activity, addVersion, main, nothing
 
+    public static func noBottles(_ s: EngineStatus?) -> Bool { s?.bottles.isEmpty ?? false }
+
     /// endedRun: a run ended while the app was away, and no one has seen how.
     public static func pick(activeRun: Bool, endedRun: Bool, forFile: Bool, loginItem: Bool, noBottles: Bool, busy: Bool, showInDock: Bool) -> LaunchRoute {
         if activeRun { return .activity }

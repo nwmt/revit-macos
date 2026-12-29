@@ -87,6 +87,23 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         w.wizard.begin(year: 1999); #expect(w.wizard.year == 2025)
     }
 
+    @Test func anotherYearAskedForMeanwhileUndoesTheChoice() async {
+        let w = WizardHarness()
+        await w.status(wizardStatus())
+        await w.installerReady()
+        w.wizard.begin(year: nil); w.wizard.begin(year: 2025)
+        #expect(w.wizard.page == .install)
+        w.wizard.begin(year: 2027)
+        #expect(w.wizard.page == .installer); #expect(w.wizard.year == 2027)
+    }
+
+    @Test func aDiskIsNamedByWhatGoesThere() {
+        func s(_ place: String?) -> SpaceShort { SpaceShort(free: 1, need: 2, place: place) }
+        #expect(s(nil).holds == nil); #expect(s("the bottles").holds == .revit)
+        #expect(s("installers/revit2025-dl and installers/extracted").holds == .installers)
+        #expect(s("installers/extracted and the bottles").holds == .both)
+    }
+
     @Test func aFolderMacOSKeepsClosedIsSaidInWords() async throws {
         let w = WizardHarness()
         await w.status(wizardStatus())

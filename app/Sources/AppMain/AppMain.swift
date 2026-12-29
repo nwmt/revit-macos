@@ -214,7 +214,7 @@ struct MenuLabel: View {
         env.syncMenu()
         if app.status?.app?.placement == "move" { Placement.ask(name: env.name) }
         switch LaunchRoute.pick(activeRun: app.watched != nil && app.watched?.phase != .ended, endedRun: app.watched?.phase == .ended, forFile: FileInbox.opened, loginItem: LaunchInfo.loginItem,
-                                noBottles: (app.status?.bottles ?? []).isEmpty, busy: app.isBusy, showInDock: SettingsModel.showsInDock(.standard)) {
+                                noBottles: LaunchRoute.noBottles(app.status), busy: app.isBusy, showInDock: SettingsModel.showsInDock(.standard)) {
         case .activity: env.showRun()
         case .addVersion: env.router.addVersion()
         case .main: env.router.open(.main)
