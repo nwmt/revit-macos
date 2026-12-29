@@ -2,6 +2,7 @@
 // after an alert): the menu bar label observes them and opens the window. The main window's place and sheets live here
 // too, so a menu item or a failure can lead to them: one sheet at a time (SheetQueue), the pages' own sheets counted.
 import AppCore
+import AppKit
 import Observation
 import SwiftUI
 
@@ -100,6 +101,19 @@ enum MainSheet: Identifiable, Equatable {
 
     func localShown() { sheets.localShown() }
     func localGone() { sheets.localGone() }
+}
+
+/// macOS may refuse activate() to an app in the background; openWindow then leaves the window under the front app's
+/// windows, or on another Space.
+@MainActor enum WindowFront {
+    static func raise(_ id: String) {
+        NSApp.activate()
+        guard let w = NSApp.windows.first(where: { $0.identifier?.rawValue == id }) else { return }
+        if !w.styleMask.contains(.fullScreen) { w.collectionBehavior.insert(.moveToActiveSpace) }
+        if w.isMiniaturized { w.deminiaturize(nil) }
+        w.makeKeyAndOrderFront(nil)
+        w.orderFrontRegardless()
+    }
 }
 
 extension View {

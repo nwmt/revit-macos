@@ -161,7 +161,7 @@ struct MenuLabel: View {
         guard let r = env.router.pending else { return }
         env.router.pending = nil
         openWindow(id: r.id)
-        NSApp.activate()
+        Task { WindowFront.raise(r.id) }   // a new window exists only after this turn of the run loop
     }
 
     private func run() async {
