@@ -18,13 +18,17 @@ public struct MenuContent: Equatable {
                                          ready: b.ready) }
         }
         var m = MenuContent(bottles: bottles, activity: activity(status: status, watched: watched, failure: failure), changesEnabled: !busy)
-        switch trackpad {
-        case .waiting: m.trackpad = String(localized: "Trackpad: needs permission")
-        case .lost, .lostManual: m.trackpad = String(localized: "Trackpad: permission lost")
-        case .error: m.trackpad = String(localized: "Trackpad: not working")
-        default: break
-        }
+        m.trackpad = warning(trackpad)
         return m
+    }
+
+    static func warning(_ t: TrackpadLine) -> String? {
+        switch t {
+        case .waiting: String(localized: "Trackpad: needs permission")
+        case .lost, .lostManual: String(localized: "Trackpad: permission lost")
+        case .error: String(localized: "Trackpad: not working")
+        default: nil
+        }
     }
 
     static func activity(status: EngineStatus?, watched w: WatchedRun?, failure: Failure?) -> Activity? {

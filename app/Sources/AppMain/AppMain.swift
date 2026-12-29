@@ -1,4 +1,4 @@
-// The app: a menu (MenuBarExtra) and its windows — the main window (Library, a page per Revit, Activity; Add Revit is
+// The app: a menu (MenuBarExtra) and its windows — the main window (home, a page per Revit, Activity; Add Revit is
 // a sheet over it), the settings. Every decision is the engine's (AppCore's models ask it); these views only draw and ask.
 // The name comes from Info.plist (app/app.conf), never from this file.
 import AppCore
@@ -26,6 +26,7 @@ struct AppMain: App {
         Window(env.name, id: Route.main.id) {
             if let app = env.app { MainWindow(app: app, env: env).appWindow(env) }
         }
+        .defaultSize(width: 880, height: 680)
         .defaultLaunchBehavior(.suppressed)   // only the router opens windows: a login or a file opens none
         .restorationBehavior(.disabled)
         .handlesExternalEvents(matching: [])   // a file from Finder is the delegate's: SwiftUI would show this window for it

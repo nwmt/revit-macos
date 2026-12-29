@@ -60,17 +60,6 @@ import Testing
         #expect(last[4].action == .rollBack("p") && last[6].danger)
     }
 
-    @Test func recentPrefersWhatIsPickedThenWhatRuns() {
-        func card(_ n: String, running: Bool = false) -> VersionCard {
-            VersionCard(year: 2027, bottle: n, status: "works", tested: "", note: "", running: running, starting: false, hasPoint: false, taskHere: false, pids: [])
-        }
-        let c = [card("a"), card("b", running: true)]
-        #expect(RecentChoice.bottle(c, picked: nil)?.bottle == "b")
-        #expect(RecentChoice.bottle(c, picked: "a")?.bottle == "a")
-        #expect(RecentChoice.bottle(c, picked: "gone")?.bottle == "b")
-        #expect(RecentChoice.bottle([], picked: nil) == nil)
-    }
-
     @Test func menuShowsFiveRecentThatCanOpen() {
         let files = (1...7).map { RecentFile(name: "\($0).rvt", kind: "rvt", where: "", path: $0 == 1 ? nil : "/\($0)") }
         let s = try? windowStatus(#"{"name":"rvt2027-a","year":"2027","revit":true,"running":false,"addins":[]}"#)

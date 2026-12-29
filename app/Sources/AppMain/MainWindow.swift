@@ -1,4 +1,4 @@
-// The main window: Library, one page per Revit bottle, Activity. Everything decides through the models in AppCore.
+// The main window: the home screen, a page per Revit and Activity, each with a way back. Everything decides through the models in AppCore.
 import AppCore
 import AppKit
 import SwiftUI
@@ -9,16 +9,25 @@ struct MainWindow: View {
 
     var body: some View {
         let router = env.router
-        NavigationSplitView {
-            Sidebar(app: app, env: env).navigationSplitViewColumnWidth(min: 200, ideal: 220)
-        } detail: {
-            switch router.place {
-            case .library: LibraryView(app: app, env: env)
-            case .activity: ActivityView(app: app, env: env)
-            case .bottle(let ref): VersionView(app: app, env: env, ref: ref).id(ref)   // a draft belongs to its bottle
+        NavigationStack {
+            Group {
+                switch router.place {
+                case .home: HomeView(app: app, env: env)
+                case .activity: ActivityView(app: app, env: env)
+                case .bottle(let ref): VersionView(app: app, env: env, ref: ref).id(ref)   // a draft belongs to its bottle
+                }
+            }
+            .toolbar {
+                if router.place != .home {
+                    ToolbarItem(placement: .navigation) {
+                        Button { router.place = .home } label: { Label("Back", systemImage: "chevron.left") }
+                            .keyboardShortcut("[").help("Back to the start")
+                    }
+                }
             }
         }
-        .frame(minWidth: 960, minHeight: 560)
+        .frame(minWidth: 880, minHeight: 560)
+        .onDisappear { router.place = .home }   // the next opening starts at the start
         // one sheet at a time: however it closes, the router hears it went (dropped) and when it is gone
         .sheet(item: Binding(get: { router.sheet }, set: { if $0 == nil { router.dropped() } }), onDismiss: { router.gone() }) { s in
             switch s {
@@ -31,52 +40,7 @@ struct MainWindow: View {
     }
 }
 
-struct Sidebar: View {
-    let app: AppModel
-    let env: AppEnvironment
-
-    var body: some View {
-        let content = LibraryContent.make(status: app.status, watched: app.watched, starting: Set(app.revitStarting.keys))
-        List(selection: Binding<Place?>(get: { env.router.place }, set: { if let p = $0 { env.router.place = p } })) {
-            Label("Library", systemImage: "square.grid.2x2").tag(Place.library)
-            Section("Revit") {
-                ForEach(content.cards, id: \.bottle) { c in
-                    HStack {
-                        Text("Revit \(String(c.year))")
-                        if !c.bottle.hasSuffix("-a") { Text(c.bottle).foregroundStyle(.secondary) }
-                        Spacer()
-                        if c.taskHere { ProgressView().controlSize(.small) }
-                        else if c.running { Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(.tint) }
-                    }
-                    .tag(Place.bottle(c.ref))
-                }
-            }
-            Section {
-                HStack {
-                    Label("Activity", systemImage: "waveform.path.ecg")
-                    Spacer()
-                    if app.isBusy { Text("1").font(.caption.bold()).foregroundStyle(.secondary) }
-                }
-                .tag(Place.activity)
-            }
-        }
-        .safeAreaInset(edge: .bottom) {
-            VStack(alignment: .leading, spacing: 8) {
-                Button { env.router.addVersion() } label: { Label("Add Revit version", systemImage: "plus") }
-                    .buttonStyle(.plain).disabled(app.isBusy)
-                if let s = app.status { Text(toolsLine(s)).font(.caption).foregroundStyle(.secondary) }
-            }
-            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private func toolsLine(_ s: EngineStatus) -> String {
-        let cx = s.crossover.found ? String(localized: "CrossOver \(s.crossover.version)") : String(localized: "No CrossOver")
-        return "\(cx) · \(s.rosetta ? String(localized: "Rosetta") : String(localized: "No Rosetta"))"
-    }
-}
-
-/// Open and Show Revit: one path for the menu, the Library, the version page and the end of an install. The first Open
+/// Open and Show Revit: one path for the menu, the home screen, the version page and the end of an install. The first Open
 /// of a bottle after its install shows the sign-in hint first (SignInHint); files from Finder do not come this way.
 @MainActor enum RevitActions {
     static func open(app: AppModel, env: AppEnvironment, year: Int, bottle: String, viewer: Bool = false) async {

@@ -1,4 +1,4 @@
-// The main window's models: the tabs, the cards, the drafts behind Apply, the plans the sheets compare, Activity.
+// The main window's models: the tabs, the drafts behind Apply, the plans the sheets compare, Activity.
 import Foundation
 import Testing
 @testable import AppCore
@@ -109,20 +109,6 @@ let bottle2027 = #"{"name":"rvt2027-a","year":"2027","revit":true,"running":fals
     #expect(p() == .main); #expect(p(active: true, file: true, login: true) == .activity); #expect(p(file: true, none: true) == .nothing)
     #expect(p(none: true) == .addVersion); #expect(p(login: true, none: true) == .nothing); #expect(p(none: true, busy: true) == .main)
     #expect(p(login: true) == .nothing); #expect(p(dock: false) == .nothing); #expect(p(none: true, dock: false) == .addVersion)
-}
-
-@Test func libraryCardsAndPointsOfBottlesGone() throws {
-    let c = LibraryContent.make(status: try windowStatus(bottle2027, points: point2027 + "," + pointGone), watched: nil, starting: ["rvt2027-a"])
-    #expect(c.cards.count == 1)
-    let k = c.cards[0]
-    #expect(k.status == "works"); #expect(k.note == "Slow first"); #expect(k.hasPoint); #expect(k.starting); #expect(!k.taskHere)
-    #expect(c.orphans == [OrphanPoints(bottle: "rvt2024-a", year: 2024, points: [RestorePoint(bottle: "rvt2024-a", year: "2024", id: "20261001-100000", time: "2026-10-01T10:00:00Z", bytes: 9)])])
-}
-
-@Test func aCardSaysWhatRunsInItsBottle() throws {
-    let w = run(.set(year: 2027, bottle: "rvt2027-a", settings: ["retina=off"]), events: [.start(runID: "a", command: "set", year: 2027, bottle: "rvt2027-a", pid: 1)])
-    let k = LibraryContent.make(status: try windowStatus(bottle2027), watched: w, starting: []).cards[0]
-    #expect(k.taskHere); #expect(k.note == "Changing settings of Revit 2027")
 }
 
 @Test func newRunsAndTheirArguments() {

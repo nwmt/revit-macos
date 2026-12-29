@@ -16,7 +16,7 @@ enum Route: Equatable {
 }
 
 /// Where the main window is.
-enum Place: Hashable { case library, activity, bottle(BottleRef) }
+enum Place: Hashable { case home, activity, bottle(BottleRef) }
 
 /// A decision over the main window. plan: remove or rebuild. points: clear is old or all.
 enum SheetRequest: Identifiable, Equatable {
@@ -62,7 +62,7 @@ enum MainSheet: Identifiable, Equatable {
 
 @MainActor @Observable final class WindowRouter {
     var pending: Route?
-    var place: Place = .library
+    var place: Place = .home
     var tab: VersionTab = .overview
     private(set) var sheets = SheetQueue<MainSheet>()
     var healthWanted = false                // Maintenance runs the check when it next shows

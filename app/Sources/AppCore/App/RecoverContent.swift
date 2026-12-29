@@ -47,10 +47,3 @@ public enum RecoverContent {
         ]
     }
 }
-
-/// Which Revit's recent files the Library shows first: the one running, else the first.
-public enum RecentChoice {
-    public static func bottle(_ cards: [VersionCard], picked: String?) -> VersionCard? {
-        cards.first { $0.bottle == picked } ?? cards.first(where: \.running) ?? cards.first
-    }
-}
