@@ -40,6 +40,26 @@ import Testing
         #expect(p[5].detail == "1 of 3"); #expect(p[5].percent == 33); #expect(p[1].percent == nil)
     }
 
+    @Test func aRunThatEndedHasNoPhaseGoingOn() {
+        var s = RunState()
+        s.apply(.plan(InstallPlan(actions: ["shims", "revit"], steps: [])))
+        s.apply(.action(id: "shims", state: "done", exit: 0))
+        s.apply(.action(id: "revit", state: "running", exit: nil))
+        s.apply(.progress(step: "download", done: 25, total: 100))
+        let p = InstallPhases.make(s, ended: true)
+        #expect(p.map(\.state) == [.done, .stopped]); #expect(p[1].percent == nil && p[1].detail.isEmpty)
+    }
+
+    @Test func stepsThatFailedAreNotAllDone() {
+        var s = RunState()
+        s.apply(.plan(InstallPlan(actions: ["steps"], steps: ["vc", "fonts"])))
+        s.apply(.step(id: "vc", state: "done", detail: nil))
+        s.apply(.step(id: "fonts", state: "failed", detail: nil))
+        s.apply(.action(id: "steps", state: "done", exit: 0))
+        let p = InstallPhases.make(s, ended: true)
+        #expect(p[0].state == .partial); #expect(p[0].detail == "1 of 2 failed")
+    }
+
     @Test func anUnknownActionKeepsItsId() {
         var s = RunState()
         s.apply(.plan(InstallPlan(actions: ["shims", "warp"], steps: [])))

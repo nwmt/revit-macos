@@ -60,10 +60,13 @@ enum MainSheet: Identifiable, Equatable {
     }
 }
 
+struct WizardStart: Equatable { let year: Int?; let repair: Bool }
+
 @MainActor @Observable final class WindowRouter {
     var pending: Route?
     var place: Place = .home
     var tab: VersionTab = .display
+    var wizardStart: WizardStart?           // the Add Revit sheet takes it when it shows
     private(set) var sheets = SheetQueue<MainSheet>()
     var healthWanted = false                // Advanced runs the check when it next shows
 
@@ -86,7 +89,8 @@ enum MainSheet: Identifiable, Equatable {
     func show(_ s: MainSheet) { sheets.show(s); pending = .main }
     func ask(_ s: SheetRequest) { show(.plan(s)) }
     func recover(_ ref: BottleRef) { show(.recover(ref)) }
-    func addVersion() { show(.addVersion) }
+    /// year: the Revit a file wants. repair: only what this Mac lacks, for the Revits that are here.
+    func addVersion(year: Int? = nil, repair: Bool = false) { wizardStart = WizardStart(year: year, repair: repair); show(.addVersion) }
 
     /// Closes the sheet; `then` runs once it is off the window, before any sheet that waited.
     func close(then t: (() -> Void)? = nil) { if let now = sheets.close(then: t) { now() } }

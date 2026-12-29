@@ -19,7 +19,8 @@ struct HomeView: View {
                 if !c.notices.isEmpty {
                     VStack(spacing: 8) { ForEach(c.notices, id: \.self) { NoticeRow(env: env, notice: $0) } }
                 }
-                if !c.loaded { ProgressView().frame(maxWidth: .infinity).padding(.top, 80) }
+                if !c.loaded, let p = app.statusProblem { unread(p) }
+                else if !c.loaded { ProgressView().frame(maxWidth: .infinity).padding(.top, 80) }
                 else if c.rows.isEmpty { empty(taskRuns: app.isBusy) }
                 else { revits(c.rows) }
                 if !c.rows.isEmpty { recent(c) }
@@ -46,6 +47,17 @@ struct HomeView: View {
                 try? await Task.sleep(for: .seconds(60))
             }
         }
+    }
+
+    private func unread(_ problem: String) -> some View {
+        ContentUnavailableView {
+            Label("Could not check which Revits are here", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(problem).textSelection(.enabled)
+        } actions: {
+            Button("Try again") { Task { await app.refresh(); await app.refreshRecent() } }.buttonStyle(.borderedProminent).controlSize(.large)
+        }
+        .padding(.top, 40).frame(maxWidth: .infinity)
     }
 
     private func empty(taskRuns: Bool) -> some View {
@@ -94,7 +106,7 @@ struct HomeView: View {
             HStack {
                 Menu("Something wrong?") {
                     ForEach(rows) { r in
-                        Button(r.showsBottle ? "Revit \(String(r.year)) (\(r.bottle))…" : "Revit \(String(r.year))…") { env.router.recover(r.ref) }
+                        Button("\(r.name)…") { env.router.recover(r.ref) }
                     }
                     if !rows.isEmpty { Divider() }
                     Button("Check this Mac…") { checkingMac = true }
@@ -124,12 +136,15 @@ private struct RevitRow: View {
                     if row.showsBottle { Text(row.bottle).foregroundStyle(.secondary) }
                 }
                 StateLine(row: row)
+                if row.state != .working, env.drafts.unapplied(in: row.bottle) {
+                    Text("Changed settings are not applied yet.").font(.callout).foregroundStyle(.orange)
+                }
             }
             Spacer()
             OpenButtons(app: app, env: env, row: row).controlSize(.large)
             Button { env.router.page(row.ref) } label: { Image(systemName: "gearshape") }
-                .controlSize(.large).help("Settings of Revit \(String(row.year))")
-                .accessibilityLabel("Settings of Revit \(String(row.year))")
+                .controlSize(.large).help("Settings of \(row.name)")
+                .accessibilityLabel("Settings of \(row.name)")
         }
         .padding(.horizontal, 20).padding(.vertical, 16)
     }
@@ -139,10 +154,12 @@ private struct FileRow: View {
     let env: AppEnvironment
     let item: HomeFile
     @State private var hovered = false
+    private var url: URL? { item.file.path.map { URL(fileURLWithPath: $0) } }
+    private var opening: Bool { url != nil && env.files?.opening == url }
 
     var body: some View {
         Button {
-            if let p = item.file.path { Task { await env.files?.add([URL(fileURLWithPath: p)]) } }
+            if let url { Task { await env.files?.add([url], from: item.bottle) } }
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: item.file.kind.lowercased() == "rfa" ? "cube" : "doc").foregroundStyle(.secondary).frame(width: 18)
@@ -151,13 +168,17 @@ private struct FileRow: View {
                     if !item.file.where.isEmpty { Text(item.file.where).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head) }
                 }
                 Spacer()
-                Text(String(item.year)).foregroundStyle(.secondary).monospacedDigit()
+                if opening { ProgressView().controlSize(.small); Text("Opening…").foregroundStyle(.secondary) }
+                else {
+                    if item.showsBottle { Text(item.bottle).foregroundStyle(.secondary) }
+                    Text(String(item.year)).foregroundStyle(.secondary).monospacedDigit()
+                }
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .background(hovered && item.file.path != nil ? AnyShapeStyle(.quaternary.opacity(0.6)) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).disabled(item.file.path == nil).onHover { hovered = $0 }
+        .buttonStyle(.plain).disabled(item.file.path == nil || opening).onHover { hovered = $0 }
         .help(item.file.path == nil ? "This file is on a drive this Mac cannot reach." : "Open in Revit \(String(item.year))")
     }
 }
@@ -176,8 +197,8 @@ private struct NoticeRow: View {
                 }
                 Button("Details") { env.router.open(.run) }
             case .failed(let title): warning(title, "Details") { env.router.open(.run) }
-            case .noCrossOver: warning(String(localized: "CrossOver is not on this Mac, so Revit cannot start."), "Set up…") { env.router.addVersion() }
-            case .noRosetta: warning(String(localized: "Rosetta is not on this Mac, so Revit cannot start."), "Set up…") { env.router.addVersion() }
+            case .noCrossOver: warning(String(localized: "CrossOver is not on this Mac, so Revit cannot start."), "Set up…") { env.router.addVersion(repair: true) }
+            case .noRosetta: warning(String(localized: "Rosetta is not on this Mac, so Revit cannot start."), "Set up…") { env.router.addVersion(repair: true) }
             case .trackpad(let title): warning(title, "Settings…") { env.router.open(.settings) }
             case .programsLeft(let n): warning(String(localized: "\(n) program(s) still running after Revit quit."), "Review…") { env.router.open(.run) }
             }
@@ -209,13 +230,16 @@ private struct RemovedRevits: View {
                         Text(PointTime.text(p.time)).foregroundStyle(.secondary)
                         Spacer()
                         Button("Roll back…") { env.router.ask(.rollback(year: o.year, bottle: o.bottle, id: p.id)) }
-                        if p.id == o.points.last?.id {
-                            Button("Delete…", role: .destructive) { env.router.ask(.points(year: o.year, bottle: o.bottle, clear: "all")) }
-                        }
                     }
-                    .disabled(app.isBusy)
+                }
+                HStack {
+                    Spacer()
+                    Button(o.points.count == 1 ? "Delete this restore point…" : "Delete all \(o.points.count) restore points of Revit \(String(o.year))…", role: .destructive) {
+                        env.router.ask(.points(year: o.year, bottle: o.bottle, clear: "all"))
+                    }
                 }
             }
+            .disabled(app.isBusy)
         }
     }
 }

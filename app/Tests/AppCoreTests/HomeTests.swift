@@ -55,6 +55,12 @@ private func home(_ bottles: [String], watched: WatchedRun? = nil, failure: Fail
     #expect(Set(c.files.map(\.id)).count == 4)
 }
 
+@Test func homeNamesTheBottleOfAFileOnlyWhenItsYearIsThereTwice() throws {
+    let c = try home([row("rvt2020-a", "2020"), row("rvt2027-a", "2027"), row("rvt2027-b", "2027")],
+                     recent: ["rvt2020-a": [file("a")], "rvt2027-b": [file("b")]])
+    #expect(c.files.map(\.bottle) == ["rvt2027-b", "rvt2020-a"]); #expect(c.files.map(\.showsBottle) == [true, false])
+}
+
 @Test func homeSearchLooksInNameFolderAndYear() throws {
     let c = try home([row("rvt2020-a", "2020"), row("rvt2027-b", "2027")],
                      recent: ["rvt2020-a": [file("House.rvt", "Projects › Lake")], "rvt2027-b": [file("Tower.rvt", "Work")]])
@@ -84,6 +90,8 @@ private func home(_ bottles: [String], watched: WatchedRun? = nil, failure: Fail
         HomeContent.make(status: try status(bottles), watched: nil, failure: nil, starting: [], recent: [:], trackpad: .off, programsLeft: 0).notices
     }
     #expect(try notices(row("rvt2027-a", "2027")) == [.noCrossOver, .noRosetta]); #expect(try notices("").isEmpty)
+    let rows = HomeContent.rows(status: try status(row("rvt2027-a", "2027")), watched: nil, starting: [])
+    #expect(rows.map(\.state) == [.blocked])
 }
 
 @Test func homeKeepsRestorePointsOfRevitsThatAreGone() throws {

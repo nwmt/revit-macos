@@ -17,14 +17,28 @@ struct AddVersionSheet: View {
                 switch wizard.page {
                 case .loading: loading
                 case .tools: ToolsPage(wizard: wizard, app: app, env: env)
+                case .macReady: macReady
                 case .installer: InstallerPage(wizard: wizard, env: env)
                 case .install: InstallPage(wizard: wizard, app: app, env: env)
                 }
             }
         }
         .frame(width: 640, height: 540)   // the main window is at least 560 high: the sheet fits with its buttons
+        .onChange(of: env.router.wizardStart, initial: true) { _, s in
+            if let s { wizard.begin(year: s.year, repair: s.repair); env.router.wizardStart = nil }
+        }
         .task { if wizard.macChecks == nil { await wizard.loadMac() } }
         .onDisappear { wizard.reset() }   // however it closes: the next showing starts clean; a run goes on
+    }
+
+    private var macReady: some View {
+        SheetPage(title: "This Mac is ready", subtitle: "Your Revit can start again.") {
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 64)).foregroundStyle(.green).accessibilityHidden(true)
+                .frame(maxWidth: .infinity).padding(.top, 100)
+        } footer: {
+            Spacer()
+            Button("Done") { env.router.close() }.keyboardShortcut(.defaultAction)
+        }
     }
 
     private var loading: some View {
@@ -157,7 +171,7 @@ private struct InstallerPage: View {
                 Button("Open in browser") { NSWorkspace.shared.open(Self.account) }
             }
             step(2, "Download the installer, English, Windows 64-bit", files(g)) { EmptyView() }
-            step(3, "Bring it here", nil) { EmptyView() }
+            step(3, "Bring it here", "Do not open what you downloaded. Come back here when the download is done.") { EmptyView() }
             VStack(spacing: 12) {
                 if working {
                     ProgressView().controlSize(.small)
@@ -228,10 +242,10 @@ private struct InstallPage: View {
                           : "Takes 10–30 minutes, plus a download of 11–15 GB. Keep the Mac plugged in.") {
                 VStack(spacing: 0) {
                     HStack(spacing: 12) {
-                        mark(.done(""))
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.title3).frame(width: 20).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Installer found").font(.headline)
-                            Text((i.folder.path as NSString).abbreviatingWithTildeInPath).font(.callout).foregroundStyle(.secondary)
+                            Text(place(i)).font(.callout).foregroundStyle(.secondary)
                                 .lineLimit(1).truncationMode(.middle)
                         }
                         Spacer()
@@ -273,9 +287,9 @@ private struct InstallPage: View {
             VStack(alignment: .leading, spacing: 6) {
                 switch s {
                 case .done, .warning:
-                    Text(wizard.checkWarnings.isEmpty ? "Everything is ready" : "Ready, but read this first").font(.headline)
+                    Text(wizard.checkWarnings.isEmpty ? "Everything is ready" : "Read this before you install").font(.headline)
                     ForEach(wizard.checkWarnings, id: \.self) { w in
-                        Label(w, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                        Text(w).font(.callout).fixedSize(horizontal: false, vertical: true)
                     }
                 case .failed(let e):
                     Text(wizard.offersSourceChoice ? "Unpacked files of another installer are here" : "Not ready yet").font(.headline)
@@ -306,13 +320,21 @@ private struct InstallPage: View {
     @ViewBuilder private func mark(_ s: RowState) -> some View {
         Group {
             switch s {
-            case .done, .warning: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            case .done, .warning:
+                if wizard.checkWarnings.isEmpty { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                else { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
             case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
             case .waiting: Image(systemName: "clock").foregroundStyle(.secondary)
             case .open, .working: ProgressView().controlSize(.small)
             }
         }
-        .font(.title3).frame(width: 20)
+        .font(.title3).frame(width: 20).accessibilityHidden(true)
+    }
+
+    /// Which installer was taken: a folder may hold others.
+    private func place(_ i: InstallerChoice) -> String {
+        let folder = (i.folder.path as NSString).abbreviatingWithTildeInPath
+        return i.info.files.count == 1 ? "\(folder)/\(i.info.files[0].name)" : folder
     }
 
     private func install() {
@@ -359,20 +381,22 @@ struct InstallProgressView: View {
             default: "Revit \(year) was not installed"
             }
         }
-        let messages = w.state.messages.filter { !ended || $0.level != "error" }   // at the end the result above says it
+        let messages = w.state.messages.filter { !ended || $0.level != "error" || w.state.end?.kind == .partial }   // a failure's text is in the result above
         return SheetPage(title: title,
                          subtitle: ok ? "It is in this app and in the Applications folder of your home folder." : ended ? nil : "You can close this window: the install goes on, and a notification says when it ends. Keep the Mac plugged in.") {
             if ended && !ok { ResultView(app: app, env: env, run: w, nav: .sheet(app, env)) }
             VStack(spacing: 0) {
-                ForEach(Array(InstallPhases.make(w.state).enumerated()), id: \.element.id) { i, p in
+                ForEach(Array(InstallPhases.make(w.state, ended: ended).enumerated()), id: \.element.id) { i, p in
                     if i > 0 { Divider().padding(.leading, 48) }
                     phaseRow(p)
                 }
             }
             .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 16))
             ForEach(Array(messages.enumerated()), id: \.offset) { _, m in
-                Label(m.text, systemImage: m.level == "error" ? "xmark.octagon" : "exclamationmark.triangle").font(.callout)
-                    .foregroundStyle(m.level == "error" ? .red : .orange).textSelection(.enabled)
+                Label { Text(m.text).textSelection(.enabled) } icon: {
+                    Image(systemName: m.level == "error" ? "xmark.octagon" : "exclamationmark.triangle").foregroundStyle(m.level == "error" ? .red : .orange)
+                }
+                .font(.callout)
             }
         } footer: {
             buttons(w, ended: ended, ok: ok, year: Int(year), bottle: bottle)
@@ -394,11 +418,13 @@ struct InstallProgressView: View {
 
     @ViewBuilder private func mark(_ s: Phase.State) -> some View {
         switch s {
-        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Done")
         case .running: ProgressView().controlSize(.small)
-        case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
-        case .skipped: Image(systemName: "minus.circle").foregroundStyle(.secondary)
-        case .todo: Image(systemName: "circle").foregroundStyle(.tertiary)
+        case .partial: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityLabel("Done with problems")
+        case .stopped: Image(systemName: "stop.circle").foregroundStyle(.orange).accessibilityLabel("Not finished")
+        case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red).accessibilityLabel("Failed")
+        case .skipped: Image(systemName: "minus.circle").foregroundStyle(.secondary).accessibilityLabel("Skipped")
+        case .todo: Image(systemName: "circle").foregroundStyle(.tertiary).accessibilityLabel("Not started")
         }
     }
 
@@ -429,6 +455,7 @@ struct InstallProgressView: View {
     }
 
     private func cancel() {
+        guard Confirm.stopInstall() else { return }
         cancelling = true
         Task {
             if case .refused(let why) = await app.cancel() { refusal = why } else { refusal = nil }

@@ -8,13 +8,13 @@ import Testing
     var choices: [(format: Int, canAdd: Bool, copyTo: Int?, shared: Bool)] = []
     var bottle: String?
     var choice = FileChoice.cancel
-    var added = 0
+    var added: [Int] = []
     func tell(file: String, _ text: String) { told.append(text) }
     func pickBottle(file: String, year: Int, bottles: [String]) -> String? { bottle }
     func choose(file: String, format: Int, canAdd: Bool, copyTo: Int?, shared: Bool) -> FileChoice {
         choices.append((format, canAdd, copyTo, shared)); return choice
     }
-    func addRevit() { added += 1 }
+    func addRevit(year: Int) { added.append(year) }
 }
 
 @MainActor @Suite struct FileOpenModelTests {
@@ -75,7 +75,7 @@ import Testing
         let e = FakeEngine(), a = FakeAsk(); a.choice = .add
         await e.set(query: dry, plan("choose", add: true))
         await go(e, a)
-        #expect(a.added == 1)
+        #expect(a.added == [2025])
         #expect(await sends(e).isEmpty)
     }
 
@@ -101,6 +101,24 @@ import Testing
         await e.set(query: ["open", url.path, "--bottle", "b"], out(""))
         await go(e, a)
         #expect(await sends(e) == ["run open \(url.path) --bottle b"])
+    }
+
+    @Test func aFileFromABottlesListGoesToThatBottleUnasked() async {
+        let e = FakeEngine(), a = FakeAsk(); a.bottle = "a"
+        await e.set(query: dry, plan("pick_bottle", bottles: #"[{"name":"a"},{"name":"b"}]"#))
+        await e.set(query: ["open", url.path, "--bottle", "b"], out(""))
+        let m = FileOpenModel(engine: e, ask: a)
+        await m.start(); await m.add([url], from: "b")
+        #expect(await sends(e) == ["run open \(url.path) --bottle b"])
+        #expect(m.opening == nil)
+    }
+
+    @Test func aFileThatWaitsIsNotAddedTwice() async {
+        let e = FakeEngine(), a = FakeAsk()
+        await e.set(query: dry, plan("unreadable"))
+        let m = FileOpenModel(engine: e, ask: a)
+        await m.add([url]); await m.add([url]); await m.start()
+        #expect(a.told.count == 1)
     }
 
     @Test func cancellingTheBottleOpensNothing() async {

@@ -2,7 +2,7 @@
 // Revits that are gone. Pure: HomeView draws it.
 import Foundation
 
-public enum HomeState: Equatable, Sendable { case ready, starting, running([Int32]), working, unfinished }
+public enum HomeState: Equatable, Sendable { case ready, blocked, starting, running([Int32]), working, unfinished }   // blocked: no CrossOver or Rosetta
 
 public struct HomeRow: Equatable, Sendable, Identifiable {
     public let year: Int
@@ -11,6 +11,8 @@ public struct HomeRow: Equatable, Sendable, Identifiable {
     public let caveat: String?              // nil for a year that works
     public let showsBottle: Bool            // the year is on this Mac more than once
     public var ref: BottleRef { BottleRef(year: year, bottle: bottle) }
+    /// The Revit in words, told from another of its year.
+    public var name: String { showsBottle ? "Revit \(year) (\(bottle))" : "Revit \(year)" }
     public var id: String { bottle }
     public var isRunning: Bool { if case .running = state { true } else { false } }
 }
@@ -18,6 +20,8 @@ public struct HomeRow: Equatable, Sendable, Identifiable {
 public struct HomeFile: Equatable, Sendable, Identifiable {
     public let file: RecentFile
     public let year: Int
+    public let bottle: String
+    public let showsBottle: Bool
     public let id: String
 }
 
@@ -60,11 +64,12 @@ public struct HomeContent: Equatable, Sendable {
     public static func rows(status: EngineStatus?, watched w: WatchedRun?, starting: Set<String>) -> [HomeRow] {
         let bottles = status?.bottles ?? []
         let active = w.map { $0.phase == .running || $0.phase == .finishing } ?? false
+        let blocked = status.map { !$0.crossover.found || !$0.rosetta } ?? false
         let busy = active ? w?.state.bottle ?? w?.record?.request.bottle : nil
         return bottles.compactMap { b -> HomeRow? in
             guard let y = b.yearNumber else { return nil }
             let state: HomeState = b.running ? .running(b.revitPids) : b.name == busy ? .working : !b.ready ? .unfinished
-                : starting.contains(b.name) ? .starting : .ready
+                : starting.contains(b.name) ? .starting : blocked ? .blocked : .ready
             return HomeRow(year: y, bottle: b.name, state: state,
                            caveat: b.support.flatMap { $0.status == "works" ? nil : StatusWords.of($0.status) },
                            showsBottle: bottles.filter { $0.year == b.year }.count > 1)
@@ -76,7 +81,7 @@ public struct HomeContent: Equatable, Sendable {
     private static func files(_ rows: [HomeRow], _ recent: [String: [RecentFile]]) -> [HomeFile] {
         let lists = (rows.filter(\.isRunning) + rows.filter { !$0.isRunning }).map { ($0, recent[$0.bottle] ?? []) }
         return (0..<(lists.map(\.1.count).max() ?? 0)).flatMap { i in
-            lists.compactMap { r, l in i < l.count ? HomeFile(file: l[i], year: r.year, id: "\(r.bottle)/\(i)") : nil }
+            lists.compactMap { r, l in i < l.count ? HomeFile(file: l[i], year: r.year, bottle: r.bottle, showsBottle: r.showsBottle, id: "\(r.bottle)/\(i)") : nil }
         }
     }
 

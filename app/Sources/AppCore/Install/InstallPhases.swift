@@ -3,7 +3,7 @@
 import Foundation
 
 public struct Phase: Equatable, Sendable {
-    public enum State: Equatable, Sendable { case todo, running, done, failed, skipped }
+    public enum State: Equatable, Sendable { case todo, running, done, partial, failed, stopped, skipped }
     public let id: String
     public let title: String
     public let state: State
@@ -12,12 +12,18 @@ public struct Phase: Equatable, Sendable {
 }
 
 public enum InstallPhases {
-    public static func make(_ s: RunState) -> [Phase] {
+    /// ended: the run is over, so what was going on was cut short, whatever its last event says.
+    public static func make(_ s: RunState, ended: Bool = false) -> [Phase] {
         var ids = s.plan?.actions ?? []
         for a in s.actions where !ids.contains(a.id) { ids.append(a.id) }
         return ids.map { id in
             let item = s.actions.first { $0.id == id }
-            let state: Phase.State = item.map { Self.state($0.state) } ?? .todo
+            let failedSteps = id == "steps" ? s.steps.filter { $0.state == "failed" }.count : 0
+            let state: Phase.State = switch item.map({ Self.state($0.state) }) ?? .todo {
+            case .running where ended: .stopped
+            case .done where failedSteps > 0: .partial
+            case let s: s
+            }
             var detail = "", percent: Int?
             switch (id, state) {
             case ("revit", .running):
@@ -25,9 +31,10 @@ public enum InstallPhases {
                 detail += (detail.isEmpty ? "" : " · ") + String(localized: "resumes if the connection drops")
             case ("steps", .running), ("steps", .failed):
                 let total = s.plan?.steps.count ?? s.steps.count
-                let ended = s.steps.filter { ["done", "failed", "skipped"].contains($0.state) }.count
-                detail = String(localized: "\(ended) of \(total)")
-                if total > 0 { percent = ended * 100 / total }
+                let over = s.steps.filter { ["done", "failed", "skipped"].contains($0.state) }.count
+                detail = String(localized: "\(over) of \(total)")
+                if total > 0 { percent = over * 100 / total }
+            case ("steps", .partial): detail = String(localized: "\(failedSteps) of \(s.plan?.steps.count ?? s.steps.count) failed")
             default: break
             }
             if state == .done { detail = String(localized: "Done") }

@@ -18,7 +18,7 @@ public struct InstallerChoice: Equatable, Sendable {
 public enum WizardError: Error, Equatable { case notReady }
 
 /// What the sheet asks for now.
-public enum WizardPage: Equatable, Sendable { case loading, tools, installer, install }
+public enum WizardPage: Equatable, Sendable { case loading, tools, macReady, installer, install }
 
 /// The inputs a check ran with.
 struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: String; let source: SourceChoice? }
@@ -36,6 +36,7 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
     public var year = InstallerGuide.all[0].year {            // the Revit wanted: what the sheet says to download
         didSet { if year != oldValue { errors[.installer] = nil } }
     }
+    private var repair = false             // opened to bring back a missing tool: no other Revit is wanted
     private var session = 0
     // link-installer replaces installers/revit<year>: one at a time, across sessions too, so a late one from a sheet
     // that went cannot point the link back at its folder after a newer choice
@@ -55,7 +56,15 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
         func ok(_ r: WizardRow) -> Bool { switch state(r) { case .done, .warning: true; default: false } }
         if app.status == nil { return .loading }
         if !ok(.rosetta) || !ok(.crossover) { return .tools }
+        if repair { return .macReady }
         return installer == nil ? .installer : .install
+    }
+
+    /// What this showing is for, before anything is chosen in it.
+    public func begin(year y: Int?, repair r: Bool = false) {
+        guard installer == nil, installCtx == nil else { return }
+        repair = r
+        if let y, InstallerGuide.all.contains(where: { $0.year == y }) { year = y }
     }
 
     /// Another installer: the choice is undone, a check that runs goes on and counts for nothing.
@@ -79,8 +88,9 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
 
     public func state(_ row: WizardRow) -> RowState {
         if working.contains(row) { return .working }
-        if let e = errors[row] { return .failed(e) }
         let s = app.status
+        let here = row == .rosetta && s?.rosetta == true || row == .crossover && s?.crossover.found == true
+        if !here, let e = errors[row] { return .failed(e) }   // a tool installed another way after a failed try is there
         switch row {
         case .rosetta:
             return s?.rosetta == true ? .done(String(localized: "Rosetta is installed")) : .open
@@ -185,6 +195,12 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
         let (folder, named) = Self.place(picked)
         let wanted = named ?? year
         working.insert(.installer); defer { if my == session { working.remove(.installer) } }
+        let closed = await Task.detached { Self.isClosed(folder) }.value   // off the main thread: macOS may ask the person first
+        guard my == session else { return }
+        guard !closed else {
+            errors[.installer] = String(localized: "macOS did not let the launcher read \(folder.lastPathComponent). Press Choose… and pick the file, or allow it in System Settings, Privacy & Security, Files and Folders.")
+            return
+        }
         let found = await app.query(["find-installer", folder.path, String(wanted), "--json"])
         guard my == session else { return }
         guard let out = found else { errors[.installer] = app.engineError ?? ""; return }
@@ -219,6 +235,11 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
         installer = InstallerChoice(folder: folder, info: info, year: year)
         self.year = year
         bottleName = proposedName(year)
+    }
+
+    nonisolated static func isClosed(_ folder: URL) -> Bool {
+        do { _ = try FileManager.default.contentsOfDirectory(atPath: folder.path); return false }
+        catch { return (error as? CocoaError)?.code == .fileReadNoPermission }
     }
 
     static func place(_ u: URL) -> (folder: URL, year: Int?) {
@@ -263,6 +284,7 @@ struct CheckKey: Equatable { let year: Int; let folder: String; let bottle: Stri
     /// What runs in the engine goes on.
     public func reset() {
         session += 1
+        repair = false
         installer = nil; source = nil; crossoverNote = nil; errors = [:]
         working = working.intersection(Self.tools)   // Rosetta, CrossOver: still installing, shown so, not started twice
         macChecks = nil; installCtx = nil; year = InstallerGuide.all[0].year

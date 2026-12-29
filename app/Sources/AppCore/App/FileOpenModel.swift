@@ -2,6 +2,7 @@
 // --json`), this model walks the files one at a time and asks only what the engine leaves to the user. It never passes
 // a file to a Revit of another year: that decision is not here. A copy for a newer Revit is made on an explicit choice.
 import Foundation
+import Observation
 
 /// The engine's answer. action: open | pick_bottle | choose | unreadable.
 public struct OpenPlan: Decodable, Equatable, Sendable {
@@ -25,21 +26,23 @@ public enum FileChoice: Equatable, Sendable { case cancel, add, copy }
     /// nil: cancelled.
     func pickBottle(file: String, year: Int, bottles: [String]) -> String?
     func choose(file: String, format: Int, canAdd: Bool, copyTo: Int?, shared: Bool) -> FileChoice
-    func addRevit()
+    func addRevit(year: Int)
 }
 
-@MainActor public final class FileOpenModel {
-    private let engine: any EngineClient
-    private let ask: any FileOpenAsking
-    private var queue: [URL] = []
-    private var ready = false
-    private var running = false
+@MainActor @Observable public final class FileOpenModel {
+    @ObservationIgnored private let engine: any EngineClient
+    @ObservationIgnored private let ask: any FileOpenAsking
+    @ObservationIgnored private var queue: [(url: URL, bottle: String?)] = []
+    @ObservationIgnored private var ready = false
+    /// The file on its way to Revit.
+    public private(set) var opening: URL?
 
     public init(engine: any EngineClient, ask: any FileOpenAsking) { self.engine = engine; self.ask = ask }
 
     /// The files Finder gave. They wait for start(): they may arrive before the app has finished launching.
-    public func add(_ urls: [URL]) async {
-        queue += urls
+    /// bottle: whose list the file is from; it goes there without a question when several have its year.
+    public func add(_ urls: [URL], from bottle: String? = nil) async {
+        for u in urls where u != opening && !queue.contains(where: { $0.url == u }) { queue.append((u, bottle)) }
         await drain()
     }
 
@@ -50,13 +53,16 @@ public enum FileChoice: Equatable, Sendable { case cancel, add, copy }
     }
 
     private func drain() async {
-        guard ready, !running else { return }
-        running = true
-        defer { running = false }
-        while !queue.isEmpty { await open(queue.removeFirst()) }
+        guard ready, opening == nil else { return }
+        defer { opening = nil }
+        while !queue.isEmpty {
+            let f = queue.removeFirst()
+            opening = f.url
+            await open(f.url, from: f.bottle)
+        }
     }
 
-    private func open(_ url: URL) async {
+    private func open(_ url: URL, from bottle: String?) async {
         let file = url.lastPathComponent
         guard let out = await query(["open", url.path, "--dry-run", "--json"]) else {
             ask.tell(file: file, String(localized: "The engine could not be started.")); return
@@ -69,14 +75,15 @@ public enum FileChoice: Equatable, Sendable { case cancel, add, copy }
             guard let b = plan.bottles.first else { ask.tell(file: file, plan.say); return }
             await send(url, ["--bottle", b.name])
         case "pick_bottle":
-            guard let y = plan.format, let b = ask.pickBottle(file: file, year: y, bottles: plan.bottles.map(\.name)) else { return }
+            let names = plan.bottles.map(\.name)
+            guard let y = plan.format, let b = bottle.flatMap({ names.contains($0) ? $0 : nil }) ?? ask.pickBottle(file: file, year: y, bottles: names) else { return }
             await send(url, ["--bottle", b])
         case "choose":
             guard let y = plan.format else { return }
             let next = plan.shared ? nil : plan.newer.first
             switch ask.choose(file: file, format: y, canAdd: plan.canAdd, copyTo: next?.year, shared: plan.shared) {
             case .cancel: break
-            case .add: ask.addRevit()
+            case .add: ask.addRevit(year: y)
             case .copy: if let next { await send(url, ["--copy-for", String(next.year), "--bottle", next.bottle]) }
             }
         default:

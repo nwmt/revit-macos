@@ -28,6 +28,7 @@ public enum CleanupAnswer: Equatable, Sendable { case report(CleanupReport), ref
     public private(set) var watched: WatchedRun?
     public private(set) var failure: Failure?
     public private(set) var engineError: String?
+    public private(set) var statusProblem: String?   // why there is no first status; nil once one came
     /// Bottles whose Open was pressed and whose Revit is not up yet (the launcher returns at once).
     public private(set) var revitStarting: [String: Date] = [:]
     /// What each Revit opened last, by bottle. Read when it can have changed, not in the poll.
@@ -77,7 +78,11 @@ public enum CleanupAnswer: Equatable, Sendable { case report(CleanupReport), ref
     func refreshed() async -> Bool {
         lastStatus = Date()
         guard let out = await query(["status", "--json"]), out.exitCode == 0,
-              let s = try? EngineStatus.decode(out.stdout) else { return false }
+              let s = try? EngineStatus.decode(out.stdout) else {
+            if status == nil { statusProblem = engineError ?? "" }
+            return false
+        }
+        statusProblem = nil
         let wasRunning = Set((status?.bottles ?? []).filter(\.running).map(\.name))
         if status != s { status = s }   // an unchanged status is no change: the open menu must not rebuild
         expireStarting(now: Date())

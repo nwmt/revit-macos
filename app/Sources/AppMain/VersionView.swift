@@ -15,8 +15,8 @@ struct VersionView: View {
             VStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 20) {
                     header(b, row)
-                    Picker("", selection: Binding(get: { tab }, set: { env.router.tab = $0 })) {
-                        ForEach(tabs, id: \.self) { Text(title($0)).tag($0) }
+                    Picker("Settings", selection: Binding(get: { tab }, set: { env.router.tab = $0 })) {
+                        ForEach(tabs, id: \.self) { Text(env.drafts.changed($0, ref.bottle) ? "\(title($0)) •" : title($0)).tag($0) }
                     }
                     .pickerStyle(.segmented).labelsHidden()
                 }
@@ -42,7 +42,10 @@ struct VersionView: View {
     private func header(_ b: Bottle, _ row: HomeRow) -> some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Revit \(String(ref.year))").font(.system(size: 24, weight: .semibold)).fontWidth(.expanded)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("Revit \(String(ref.year))").font(.system(size: 24, weight: .semibold)).fontWidth(.expanded)
+                    if row.showsBottle { Text(row.bottle).foregroundStyle(.secondary) }
+                }
                 StateLine(row: row)
                 HStack(spacing: 6) {
                     if let g = b.support?.gaps, !g.isEmpty { Text("Known limits: \(g).").foregroundStyle(.secondary) }

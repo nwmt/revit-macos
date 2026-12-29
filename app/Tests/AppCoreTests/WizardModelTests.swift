@@ -59,6 +59,45 @@ let mismatchEnd = #"{"event":"end","exit_code":1,"result":"source_mismatch","fai
         #expect(w.wizard.page == .installer); #expect(w.wizard.checkDue == nil)
     }
 
+    @Test func aToolThatIsThereWinsOverItsFailedInstall() async {
+        let w = WizardHarness()
+        w.system.rosettaError = "no"
+        await w.status(wizardStatus(rosetta: false))
+        await w.wizard.installRosetta()
+        #expect(w.wizard.state(.rosetta) == .failed("no"))
+        await w.status(wizardStatus())
+        #expect(w.wizard.page == .installer)
+    }
+
+    @Test func settingUpTheMacEndsThereAndTheNextShowingIsAnInstall() async {
+        let w = WizardHarness()
+        await w.status(wizardStatus(found: false))
+        w.wizard.begin(year: nil, repair: true)
+        #expect(w.wizard.page == .tools)
+        await w.status(wizardStatus())
+        #expect(w.wizard.page == .macReady)
+        w.wizard.reset()
+        #expect(w.wizard.page == .installer)
+    }
+
+    @Test func theYearAskedForIsTheYearShown() async {
+        let w = WizardHarness()
+        await w.status(wizardStatus())
+        w.wizard.begin(year: 2025); #expect(w.wizard.year == 2025)
+        w.wizard.begin(year: 1999); #expect(w.wizard.year == 2025)
+    }
+
+    @Test func aFolderMacOSKeepsClosedIsSaidInWords() async throws {
+        let w = WizardHarness()
+        await w.status(wizardStatus())
+        let dir = FileManager.default.temporaryDirectory.appending(path: "closed-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0])
+        defer { try? FileManager.default.removeItem(at: dir) }
+        await w.wizard.chooseInstaller(dir)
+        guard case .failed(let e) = w.wizard.state(.installer) else { Issue.record("no refusal"); return }
+        #expect(e.contains("macOS did not let"))
+    }
+
     @Test func anUntestedCrossOverIsANoticeAndStopsNothing() async {
         let w = WizardHarness()
         await w.status(wizardStatus(version: "25.1.0", supported: false))

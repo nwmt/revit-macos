@@ -100,13 +100,14 @@ struct StateLine: View {
     var body: some View {
         HStack(spacing: 6) {
             if row.isRunning { Circle().fill(.green).frame(width: 8, height: 8).accessibilityHidden(true) }
-            Text(words).foregroundStyle(row.state == .unfinished ? .orange : .secondary)
+            Text(words).foregroundStyle(row.state == .unfinished || row.state == .blocked ? .orange : .secondary)
         }
     }
 
     private var words: String {
         let s = switch row.state {
         case .ready: String(localized: "Ready")
+        case .blocked: String(localized: "Cannot start: this Mac is not set up")
         case .starting: String(localized: "Starting…")
         case .running: String(localized: "Running")
         case .working: String(localized: "Busy with a task")
@@ -125,15 +126,15 @@ struct OpenButtons: View {
 
     var body: some View {
         switch row.state {
-        case .running(let pids): Button("Show Revit") { RevitActions.show(pids) }.buttonStyle(.borderedProminent)
+        case .running(let pids): Button("Show Revit") { RevitActions.show(pids) }.buttonStyle(.borderedProminent).accessibilityLabel("Show \(row.name)")
         case .starting: Button("Starting…") {}.disabled(true)
-        case .working: Button("Open") {}.disabled(true)
-        case .unfinished: Button("Fix…") { env.router.recover(row.ref) }
+        case .working, .blocked: Button("Open") {}.disabled(true)
+        case .unfinished: Button("Fix…") { env.router.recover(row.ref) }.accessibilityLabel("Fix \(row.name)")
         case .ready:
             if FileManager.default.fileExists(atPath: AppLinks.viewerApp(year: row.year, bottle: row.bottle, home: FileManager.default.homeDirectoryForCurrentUser).path) {
                 Button("Viewer") { open(viewer: true) }.disabled(app.isBusy).help("Open Revit Viewer")
             }
-            Button("Open") { open(viewer: false) }.buttonStyle(.borderedProminent)
+            Button("Open") { open(viewer: false) }.buttonStyle(.borderedProminent).accessibilityLabel("Open \(row.name)")
         }
     }
 
