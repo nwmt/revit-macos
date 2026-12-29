@@ -529,6 +529,19 @@ class InstallerSource(Tmp):
         self.assertEqual([d["years"] for d in got], [["2025", "2027"]] * 3)
         self.assertEqual(got[1]["missing"], ["RVT_2027_B_002_002.7z"])
 
+    def test_full_installers_of_two_years_in_one_folder(self):
+        old = [f"Revit_2020_G1_Win_64bit_dlm_00{i}_002.sfx.exe" for i in (1, 2)]; new = [n.replace("2020", "2023") for n in old]
+        for n in old + new:
+            self.put(self.inp, n)
+        d = json.loads(self.tool("detect", self.inp, "", "2023").stdout)
+        self.assertEqual((d["year"], d["complete"], [f["name"] for f in d["files"]]), ("2023", True, new))
+        self.assertEqual(self.names(self.resolve("2023")[1], "base"), new)
+        self.assertEqual(self.names(self.resolve("2024")[1], "base"), [])
+
+    def test_archives_of_two_years_in_one_folder(self):
+        self.put(self.inp, "RVT_2025_NA_win_db_002_002.zip", b"big" * 10); self.put(self.inp, "RVT_2024_NA_win_db_002_002.zip", b"s")
+        self.assertEqual(self.names(self.resolve("2024")[1], "base"), ["RVT_2024_NA_win_db_002_002.zip"])
+
 LOCK = """version = 1
 [[package]]
 name = "root"

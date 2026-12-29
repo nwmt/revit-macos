@@ -18,6 +18,7 @@ import xml.etree.ElementTree as ET
 
 PART = re.compile(r"_(\d{3})_(\d{3})\.sfx\.exe$", re.I)
 ARCH = (".7z", ".zip", ".iso")
+YEAR = re.compile(r"(?:Create_Installer_RVT_|Revit_|RVT_)(\d{4})_")
 BUILD = re.compile(r"^\d+(\.\d+){3}$")
 MAX_XML = 4 << 20   # Autodesk's manifests are 1-20 KB
 
@@ -125,14 +126,19 @@ def newest(cis):
                           f"move the others out of {os.path.dirname(c)} to use another")
 
 
-def find_parts(dirs):
+def of_year(path, year):   # False only when the file's name says another year
+    m = YEAR.search(os.path.basename(path))
+    return not m or m.group(1) == year
+
+
+def find_parts(dirs, year):
     """(complete parts, first incomplete parts): a complete set in input, then in downloads; any part names a set."""
     incomplete = None
     for d in dirs:
         groups = {}
         for p in glob.glob(os.path.join(d, "*.sfx.exe")):
             m = PART.search(p)
-            if m:
+            if m and of_year(p, year):
                 groups.setdefault((p[: m.start()], int(m.group(2))), set()).add(int(m.group(1)))
         for (stem, total), have in sorted(groups.items()):
             parts = [f"{stem}_{i:03d}_{total:03d}.sfx.exe" for i in range(1, total + 1)]
@@ -175,18 +181,18 @@ def resolve(year, inp, dl, checksums):
         s["manifest_id"] = hashlib.sha256(("\n".join([sha_file(ci)] + names + sorted(listed))).encode()).hexdigest()
         s["files"] = ordered(files)
     else:
-        parts, partial = find_parts(dirs)
+        parts, partial = find_parts(dirs, year)
         if parts or partial:
             s["kind"] = "parts"
             s["files"] = ordered([entry("base", p, None, None, sums.get(os.path.basename(p))) for p in (parts or partial)] + local_updates(dirs, sums))
         else:
-            arch = next((a for d in dirs for a in [sorted((p for p in glob.glob(os.path.join(d, "*")) if p.lower().endswith(ARCH)),
+            arch = next((a for d in dirs for a in [sorted((p for p in glob.glob(os.path.join(d, "*")) if p.lower().endswith(ARCH) and of_year(p, year)),
                                                           key=os.path.getsize)] if a), None)
             if arch:
                 s["kind"] = "archive"
                 s["files"] = ordered([entry("base", arch[-1], None, None, sums.get(os.path.basename(arch[-1])))] + local_updates(dirs, sums))
             else:
-                boot = [p for d in dirs for p in glob.glob(os.path.join(d, "*_001_00[0-9].exe"))]
+                boot = [p for d in dirs for p in glob.glob(os.path.join(d, "*_001_00[0-9].exe")) if of_year(p, year)]
                 if boot and local_updates(dirs, sums):   # downloader without payload, and updates: the updates
                     # still count for an unpacked folder; a fresh install still hears about the missing payload
                     s["kind"] = "updates-only"; s["problem"] = "payload"; s["files"] = ordered(local_updates(dirs, sums))
@@ -323,7 +329,7 @@ def compare(src, dot, hashes):
 def detect(folder, downloads=None, year=None):   # year: the one to answer for when the folder has several
     names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
     found = [m.group(1) for n in names if n.lower().endswith((".exe",) + ARCH)
-             for m in [re.search(r"(?:Create_Installer_RVT_|Revit_|RVT_)(\d{4})_", n)] if m]
+             for m in [YEAR.search(n)] if m]
     year = year if year in found else next(iter(found), None)
     out = {"year": year, "years": sorted(set(found)), "kind": None, "complete": False, "downloadable": False, "missing": [], "problem": "", "files": []}
     if not year:
