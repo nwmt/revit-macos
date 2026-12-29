@@ -46,7 +46,7 @@ import Testing
             #expect(started)
             #expect(await waitFor { FileManager.default.fileExists(atPath: fakeDir.appending(path: "status.json").path) })
         }
-        #expect(await model.cancel() == .sent)
+        #expect(await model.cancel(model.watched!.ctx) == .sent)
         var ended = false
         for _ in 0..<50 where !ended { try await Task.sleep(for: .milliseconds(100)); await model.poll(); ended = model.watched?.phase == .ended }
         #expect(ended); #expect(model.failure == nil)

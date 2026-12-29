@@ -158,7 +158,7 @@ let endOK = #"{"event":"end","exit_code":0,"result":"ok","failed_action":"","fai
         await h.fake.emit(eventLines("no-end.ndjson")); await h.fake.setStarts([:])
         await h.model.poll()
         #expect(h.model.watched?.phase == .finishing); #expect(h.model.isBusy)
-        if case .sent = await h.model.cancel() { Issue.record("cancel while finishing") }
+        if case .sent = await h.model.cancel(h.model.watched!.ctx) { Issue.record("cancel while finishing") }
         await h.model.poll()
         #expect(h.model.watched?.phase == .interrupted)
         #expect(await h.fake.interrupts.isEmpty)
@@ -191,7 +191,7 @@ let endOK = #"{"event":"end","exit_code":0,"result":"ok","failed_action":"","fai
         try await h.model.start(.check(year: 2025, bottle: "rvt2025-a", source: nil))
         await h.model.poll(); await h.model.poll()
         #expect(h.model.watched?.phase == .running)
-        #expect(await h.model.cancel() == .sent)
+        #expect(await h.model.cancel(h.model.watched!.ctx) == .sent)
         await h.fake.setStarts([:])
         await h.model.poll()
         #expect(h.model.watched?.phase == .interrupted)
@@ -202,7 +202,7 @@ let endOK = #"{"event":"end","exit_code":0,"result":"ok","failed_action":"","fai
         await h.fake.setStatus([statusOut()])
         try await h.model.start(.check(year: 2025, bottle: "rvt2025-a", source: nil))
         await h.fake.setStatus([statusOut(busy: true, command: "install.sh 2026 rvt2026-a", runId: "other", pid: 777, ctx: "/elsewhere")])
-        #expect(await h.model.cancel() == .sent)
+        #expect(await h.model.cancel(h.model.watched!.ctx) == .sent)
     }
 
     @Test func launchReattachesToItsOwnRunAfterARestartAndKeepsTheRequest() async throws {
@@ -228,7 +228,7 @@ let endOK = #"{"event":"end","exit_code":0,"result":"ok","failed_action":"","fai
         await h.fake.setStarts([555: "x"])
         await h.model.launch()
         #expect(h.model.watched?.ctx.path == term.path); #expect(h.model.watched?.record == nil); #expect(h.model.retryRequest == nil)
-        if case .sent = await h.model.cancel() { Issue.record("cancelled a run the app did not start") }
+        if case .sent = await h.model.cancel(h.model.watched!.ctx) { Issue.record("cancelled a run the app did not start") }
         #expect(await h.fake.interrupts.isEmpty)
     }
 
@@ -260,6 +260,38 @@ let endOK = #"{"event":"end","exit_code":0,"result":"ok","failed_action":"","fai
         await h.model.poll()
         #expect(h.model.watched?.phase == .interrupted)
         #expect(h.model.recoveryRequest == .rebuild(year: 2025, bottle: "rvt2025-a", source: .reextract))
+    }
+
+    @Test func aForceQuitIsNeverRetried() async throws {
+        let h = Harness()
+        await h.fake.setStatus([statusOut()])
+        try await h.model.start(.stop(year: 2025, bottle: "rvt2025-a"))
+        await h.fake.emit(eventLines("no-end.ndjson")); await h.fake.setStarts([:]); await h.model.poll()
+        #expect(h.model.watched?.phase == .interrupted)
+        #expect(h.model.retryRequest == nil); #expect(h.model.recoveryRequest == nil)
+    }
+
+    @Test func aCancelMeantForAnEarlierTaskStopsNothing() async throws {
+        let h = Harness()
+        await h.fake.setStatus([statusOut()])
+        try await h.model.start(install)
+        #expect(await h.model.cancel(URL(fileURLWithPath: "/runs/earlier")) == .refused("The task has already ended."))
+        #expect(await h.fake.interrupts.isEmpty)
+    }
+
+    @Test func whatRunsWithoutRevitIsStoppedOnlyWithoutRevit() async throws {
+        let h = Harness()
+        func bottles(_ running: Bool) throws -> EngineOutput {
+            var s = try JSONSerialization.jsonObject(with: statusOut().stdout) as! [String: Any]
+            s["bottles"] = [["name": "rvt2025-a", "year": "2025", "revit": true, "running": running, "addins": []]]
+            return EngineOutput(stdout: try JSONSerialization.data(withJSONObject: s), stderr: "", exitCode: 0)
+        }
+        await h.fake.setStatus([try bottles(false)])
+        #expect(await h.model.revitIsClosed("rvt2025-a"))
+        await h.fake.setStatus([try bottles(true)])
+        #expect(await !h.model.revitIsClosed("rvt2025-a"))
+        await h.fake.setStatus([failedStatus])
+        #expect(await !h.model.revitIsClosed("rvt2025-a"))
     }
 
     @Test func aRetryWithoutTheBottleRepeatsTheRequest() async throws {
@@ -325,7 +357,7 @@ let endOK = #"{"event":"end","exit_code":0,"result":"ok","failed_action":"","fai
         let h = Harness()
         try await h.model.start(install)
         await h.fake.setStatus([statusOut(busy: true, command: "install.sh 2025 rvt2025-a", runId: h.runID, pid: 4242, pidStart: FakeEngine.startTime, ctx: h.ctx.path)])
-        #expect(await h.model.cancel() == .sent)
+        #expect(await h.model.cancel(h.model.watched!.ctx) == .sent)
         #expect(await h.fake.interrupts == [Interrupt(pid: 4242, start: FakeEngine.startTime)])
         let calls = await h.fake.calls
         let s = try #require(calls.lastIndex(of: "status")), i = try #require(calls.lastIndex(of: "interrupt"))
@@ -364,7 +396,7 @@ let endOK = #"{"event":"end","exit_code":0,"result":"ok","failed_action":"","fai
         case .startDiffers: await h.fake.setStatus([mineBusy]); await h.fake.setStarts([4242: "Fri Oct 16 08:00:00 2026"]); expectInterruptCall = true
         case .notALeader: await h.fake.setStatus([mineBusy]); await h.fake.setLeaders([]); expectInterruptCall = true
         }
-        let out = await h.model.cancel()
+        let out = await h.model.cancel(h.model.watched!.ctx)
         if case .sent = out { Issue.record("sent for \(c)") }
         if expectInterruptCall { #expect(out == .refused("The task has already ended.")) }
         let calls = await h.fake.interrupts.count

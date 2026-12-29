@@ -83,7 +83,8 @@ struct FailureView: View {
                 actions(log: log, retry: false)
             case .interrupted(let log):
                 Text("The task was interrupted.").font(.headline)
-                Text("It ended before it could say how. Start it again; the log may say where it stopped.")
+                Text(app.retryRequest == nil ? "It ended before it could say how. The log may say where it stopped."
+                     : "It ended before it could say how. Start it again; the log may say where it stopped.")
                 actions(log: log, retry: app.retryRequest != nil)
             case .usage(let text):
                 Text("The engine refused the request.").font(.headline)

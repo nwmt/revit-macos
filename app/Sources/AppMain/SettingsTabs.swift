@@ -166,10 +166,15 @@ struct GoogleDriveTab: View {
     }
 
     private func stop() {
-        guard Confirm.ask(String(localized: "Stop what runs in Revit \(String(ref.year))?"),
-                          String(localized: "If Revit has just started, it closes and unsaved work is lost."),
-                          button: String(localized: "Stop"), destructive: true) else { return }
-        Task { await Confirm.start(app: app, env: env, .stop(year: ref.year, bottle: ref.bottle)) }
+        guard Confirm.ask(String(localized: "Stop the background programs of Revit \(String(ref.year))?"),
+                          String(localized: "Revit itself is closed. The programs start again with it."),
+                          button: String(localized: "Stop"), destructive: false) else { return }
+        Task {
+            guard env.files?.opening == nil, await app.revitIsClosed(ref.bottle) else {
+                Confirm.tell(String(localized: "Revit \(String(ref.year)) is open or starting."), String(localized: "Quit Revit first, then change Google Drive.")); return
+            }
+            await Confirm.start(app: app, env: env, .stop(year: ref.year, bottle: ref.bottle))
+        }
     }
 }
 

@@ -63,7 +63,12 @@ public enum CleanupAnswer: Equatable, Sendable { case report(CleanupReport), ref
     }
 
     public var isBusy: Bool { starting || watchedIsActive || (status?.busy.busy ?? false) }
-    public var retryRequest: RunRequest? { watched?.record?.request.lostAddress == true ? nil : watched?.record?.request }
+    /// A force quit is not repeated: Revit may have been opened again since, with new work in it.
+    public var retryRequest: RunRequest? {
+        guard let r = watched?.record?.request, !r.lostAddress else { return nil }
+        if case .stop = r { return nil }
+        return r
+    }
     /// What Retry runs: the same request, except that an install interrupted after its bottle was made is a rebuild
     /// (the engine refuses to install into an existing bottle; Rebuild goes through its confirmation).
     public var recoveryRequest: RunRequest? {
@@ -342,12 +347,19 @@ public enum CleanupAnswer: Equatable, Sendable { case report(CleanupReport), ref
         notifier.post(title: title, body: body, url: log.isEmpty ? nil : URL(fileURLWithPath: log))
     }
 
+    /// Read now, not from the last status: a file from Finder starts Revit without the app's Open. false also when unknown.
+    public func revitIsClosed(_ bottle: String) async -> Bool {
+        guard revitStarting[bottle] == nil, await refreshed() else { return false }
+        return status?.bottles.first { $0.name == bottle }.map { !$0.running } ?? false
+    }
+
     // MARK: Cancel
 
-    public func cancel() async -> CancelOutcome {
+    /// ctx: the run the person was asked about. Another one may have begun since.
+    public func cancel(_ ctx: URL) async -> CancelOutcome {
         guard await refreshed() else { return .refused(String(localized: "Could not read the engine's state.")) }
         guard let w = watched, let r = w.record else { return .refused(String(localized: "This task was not started by the app.")) }
-        guard w.state.end == nil, w.phase != .ended, w.phase != .interrupted else { return .refused(String(localized: "The task has already ended.")) }
+        guard w.ctx == ctx, w.state.end == nil, w.phase != .ended, w.phase != .interrupted else { return .refused(String(localized: "The task has already ended.")) }
         guard w.phase == .running else { return .refused(String(localized: "The task is finishing.")) }
         guard r.request.cancellable else { return .refused(String(localized: "This task cannot be stopped.")) }
         if let b = status?.busy, b.busy, !Self.isCheck(r.request) {   // a check holds no lock: another task may hold it

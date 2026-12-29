@@ -478,7 +478,7 @@ struct InstallProgressView: View {
         guard Confirm.stopInstall(app.watched?.record?.request) else { return }
         cancelling = true
         Task {
-            if case .refused(let why) = await app.cancel() { refusal = why } else { refusal = nil }
+            if case .refused(let why) = await app.cancel(ctx) { refusal = why } else { refusal = nil }
             cancelling = false
         }
     }
