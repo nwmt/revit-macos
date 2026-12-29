@@ -38,12 +38,15 @@ public enum ProcessRunner {
 
 /// What a notification carries in its userInfo: the link a click opens (a log folder, a release page).
 public enum NotificationLink {
-    public static func userInfo(_ url: URL?, release: Bool = false) -> [String: String] {
+    public static func userInfo(_ url: URL?, release: Bool = false, run: URL? = nil) -> [String: String] {
         var d: [String: String] = [:]
         if let url { d["url"] = url.absoluteString }
         if release { d["kind"] = "release" }
+        if let run { d["run"] = run.lastPathComponent }
         return d
     }
     public static func url(from info: [AnyHashable: Any]) -> URL? { (info["url"] as? String).flatMap(URL.init(string:)) }
+    /// The name of the run's folder.
+    public static func run(from info: [AnyHashable: Any]) -> String? { info["run"] as? String }
     public static func isRelease(_ info: [AnyHashable: Any]) -> Bool { info["kind"] as? String == "release" }
 }

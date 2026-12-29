@@ -37,6 +37,7 @@ struct ActivityView: View {
         .onAppear { reload() }
         .onChange(of: phase) { reload() }
         .onChange(of: app.watched?.ctx) { reload() }
+        .onChange(of: env.router.pastRun) { reload() }
     }
 
     @ViewBuilder private var detail: some View {
@@ -54,7 +55,10 @@ struct ActivityView: View {
     private func reload() {
         guard let runs else { return }
         rows = ActivityLog.load(runs: runs, active: phase == .running || phase == .finishing ? app.watched?.ctx : nil)
-        if phase == .running || selected == nil { selected = rows.first?.id }   // a task that starts comes to the front
+        if let p = env.router.pastRun {
+            env.router.pastRun = nil
+            selected = rows.first { $0.ctx.lastPathComponent == p }?.id ?? selected
+        } else if phase == .running || selected == nil { selected = rows.first?.id }   // a task that starts comes to the front
     }
 
     private func color(_ o: RunRow.Outcome) -> Color {

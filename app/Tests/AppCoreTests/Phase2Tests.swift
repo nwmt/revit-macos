@@ -151,3 +151,13 @@ import Testing
         #expect(out.exitCode != 0 && Date().timeIntervalSince(began) < 3)
     }
 }
+
+@Test func theTitleOfAnInstallNamesWhatWasAsked() {
+    #expect(InstallPhases.title("install", "2027", end: nil) == "Installing Revit 2027")
+    #expect(InstallPhases.title("rebuild", "2027", end: nil) == "Rebuilding Revit 2027")
+    #expect(InstallPhases.title("update", "2027", end: .ok) == "Revit 2027 is ready")
+    #expect(InstallPhases.title("install", "2027", end: .failed) == "Revit 2027 was not installed")
+    #expect(InstallPhases.title("rebuild", "2027", end: .failed) == "Revit 2027 was not rebuilt")
+    #expect(InstallPhases.title("update", "2027", end: .failed) == "Revit 2027 was not updated")
+    #expect(InstallPhases.title("update", "2027", end: .stopped) == "The update was stopped")
+}

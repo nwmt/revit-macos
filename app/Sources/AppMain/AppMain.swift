@@ -87,8 +87,9 @@ struct AppMain: App {
         dockChoiceChanged()
     }
 
-    /// An install has its own screen; any other task shows in Activity.
-    func showRun() {
+    /// An install has its own screen; any other task shows in Activity, as does one before the last (name: its folder's).
+    func showRun(_ name: String? = nil) {
+        if let name, name != app?.watched?.ctx.lastPathComponent { router.pastRun = name; router.open(.run); return }
         guard let ctx = app?.watchedInstall else { router.open(.run); return }
         if router.sheet == .addVersion, wizard?.installCtx == ctx { router.open(.main) } else { router.show(.install(ctx)) }
     }
@@ -110,7 +111,7 @@ struct AppMain: App {
 
     func syncMenu() {
         guard !menuOpen, let app else { return }
-        let m = MenuContent.make(status: app.status, watched: app.watched, failure: app.failure, busy: app.isBusy,
+        let m = MenuContent.make(status: app.status, watched: app.watched, failure: app.newFailure, busy: app.isBusy,
                                  trackpad: trackpad?.line ?? .off, starting: Set(app.revitStarting.keys), recent: app.recent)
         if m != menu { menu = m }
     }
@@ -159,7 +160,7 @@ struct AppMain: App {
             theme = nil
             files = nil
         }
-        notifier?.showRun = { [weak self] in self?.showRun() }
+        notifier?.showRun = { [weak self] in self?.showRun($0) }
         LaunchInfo.reopen = { [router] in router.open(.main) }
         FileInbox.receive = { [weak self] urls in Task { await self?.files?.add(urls) } }
         // the Mac turned light or dark: Revit 2027 follows (ThemeSync)

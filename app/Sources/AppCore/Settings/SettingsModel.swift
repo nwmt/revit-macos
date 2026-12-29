@@ -91,6 +91,6 @@ public struct CacheItem: Decodable, Equatable, Sendable {
         defaults.set(now, forKey: "lastUpdateCheck")
         guard let r = try? await updates.newer() else { return }
         app.notifier.post(title: String(localized: "\(name) \(r.version) is available"),
-                          body: String(localized: "Download it from the project's releases."), url: r.url)
+                          body: String(localized: "Download it from the project's releases."), url: r.url, run: nil)
     }
 }

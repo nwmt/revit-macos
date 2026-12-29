@@ -11,7 +11,7 @@ struct HomeView: View {
     @State private var checkingMac = false
 
     var body: some View {
-        let c = HomeContent.make(status: app.status, watched: app.watched, failure: app.failure, starting: Set(app.revitStarting.keys),
+        let c = HomeContent.make(status: app.status, watched: app.watched, failure: app.newFailure, starting: Set(app.revitStarting.keys),
                                  recent: app.recent, trackpad: env.trackpad?.line ?? .off, programsLeft: programsLeft)
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {

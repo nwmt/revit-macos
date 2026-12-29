@@ -18,7 +18,7 @@ import SwiftUI
 
     static func stopInstall(_ r: RunRequest?) -> Bool {
         let after = if case .install? = r { String(localized: "The Revit that is being installed cannot be used until it is installed again.") }
-            else { String(localized: "This Revit cannot be used until you rebuild it or roll it back.") }
+            else { String(localized: "If the old Revit is already gone, rebuild it or roll it back to use it again.") }
         return ask(String(localized: "Stop the install?"), String(localized: "What is downloaded stays.") + " " + after,
             button: String(localized: "Stop install"), keep: String(localized: "Keep installing"), destructive: true)
     }

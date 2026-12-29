@@ -71,6 +71,7 @@ struct WizardStart: Equatable { let year: Int?; let repair: Bool }
     var place: Place = .home
     var tab: VersionTab = .display
     var wizardStart: WizardStart?           // the Add Revit sheet takes it when it shows
+    var pastRun: String?                    // Activity selects it when it next shows
     private(set) var sheets = SheetQueue<MainSheet>()
     var healthWanted = false                // Advanced runs the check when it next shows
 

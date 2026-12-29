@@ -2,5 +2,6 @@
 import Foundation
 
 @MainActor public protocol Notifier {
-    func post(title: String, body: String, url: URL?)
+    /// run: the folder of the run it is about, so that a click shows that one.
+    func post(title: String, body: String, url: URL?, run: URL?)
 }

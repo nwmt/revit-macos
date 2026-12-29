@@ -262,6 +262,24 @@ let endOK = #"{"event":"end","exit_code":0,"result":"ok","failed_action":"","fai
         #expect(h.model.recoveryRequest == .rebuild(year: 2025, bottle: "rvt2025-a", source: .reextract))
     }
 
+    @Test func aPartialInstallIsRetriedAsARebuild() async throws {
+        let h = Harness()
+        await h.fake.setStatus([statusOut()])
+        try await h.model.start(install)
+        var s = try JSONSerialization.jsonObject(with: statusOut().stdout) as! [String: Any]
+        s["bottles"] = [["name": "rvt2025-a", "year": "2025", "revit": true, "running": false, "addins": []]]
+        await h.fake.setStatus([EngineOutput(stdout: try JSONSerialization.data(withJSONObject: s), stderr: "", exitCode: 0)])
+        await h.fake.emit([#"{"event":"end","exit_code":1,"result":"partial","failed_action":"","failed_steps":["fonts"],"log_dir":"/l","reason":"download"}"#])
+        await h.model.poll()
+        #expect(h.model.recoveryRequest == .rebuild(year: 2025, bottle: "rvt2025-a", source: nil))
+        let ctx = try #require(h.model.watched?.ctx)
+        #expect(h.notifier.runs == [ctx])
+        h.model.dismissFailure()
+        #expect(h.model.newFailure == nil); #expect(h.model.failure != nil)   // put away, not forgotten
+        try await h.model.start(install)
+        #expect(h.model.failure == nil)
+    }
+
     @Test func aForceQuitIsNeverRetried() async throws {
         let h = Harness()
         await h.fake.setStatus([statusOut()])

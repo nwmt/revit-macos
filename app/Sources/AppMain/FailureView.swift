@@ -7,21 +7,26 @@ import SwiftUI
 /// Where a result's buttons lead. Activity: as always. A sheet: each closes the sheet first, and what it leads to comes
 /// once the sheet is gone.
 struct ResultNav {
+    let open: (BottleRef) -> Void
     let addins: (BottleRef) -> Void
     let addVersion: () -> Void
     let retry: (RunRequest) -> Void
-    let close: (() -> Void)?               // nil: the sheet has its own button
+    let close: (() -> Void)?               // nil: the sheet has its own button, or it was closed before
 
     @MainActor static func activity(_ app: AppModel, _ env: AppEnvironment) -> ResultNav {
-        ResultNav(addins: { env.router.open(.addins($0)) }, addVersion: { env.router.addVersion() },
-                  retry: { retry($0, app, env) }, close: { app.dismissFailure() })
+        ResultNav(open: { open($0, app, env) }, addins: { env.router.open(.addins($0)) }, addVersion: { env.router.addVersion() },
+                  retry: { retry($0, app, env) }, close: app.newFailure == nil ? nil : { app.dismissFailure() })
     }
 
     @MainActor static func sheet(_ app: AppModel, _ env: AppEnvironment) -> ResultNav {
         let r = env.router
-        return ResultNav(addins: { ref in r.close { r.open(.addins(ref)) } }, addVersion: { r.close { r.addVersion() } },
+        return ResultNav(open: { ref in r.close { open(ref, app, env) } }, addins: { ref in r.close { r.open(.addins(ref)) } }, addVersion: { r.close { r.addVersion() } },
                          retry: { req in r.close { retry(req, app, env) } },
                          close: nil)
+    }
+
+    @MainActor private static func open(_ ref: BottleRef, _ app: AppModel, _ env: AppEnvironment) {
+        Task { await RevitActions.open(app: app, env: env, year: ref.year, bottle: ref.bottle) }
     }
 
     @MainActor private static func retry(_ r: RunRequest, _ app: AppModel, _ env: AppEnvironment) {
@@ -74,7 +79,11 @@ struct FailureView: View {
                 Text("Done, but some steps failed.").font(.headline)
                 Text("Revit may still work. Failed: \(steps.joined(separator: ", "))")
                 if let r = app.retryRequest, r.installs {
-                    Button("Choose add-ins…") { nav.addins(BottleRef(year: r.year, bottle: r.bottle)) }
+                    let ref = BottleRef(year: r.year, bottle: r.bottle)
+                    HStack {
+                        if app.status?.bottles.first(where: { $0.name == r.bottle })?.ready == true { Button("Open Revit \(String(r.year))") { nav.open(ref) } }
+                        Button("Choose add-ins…") { nav.addins(ref) }
+                    }
                 }
                 actions(log: log, retry: downloadFailed)
             case .failed(let at, let text, let log):
@@ -122,7 +131,7 @@ struct FailureView: View {
         HStack {
             Button("Show log") { showLog(log) }
             if retry {
-                if let r = app.recoveryRequest { Button(isRebuild(r) ? String(localized: "Rebuild…") : String(localized: "Retry")) { self.retry(r) } } else { elsewhere }
+                if let r = app.recoveryRequest { RetryButton(request: r, word: String(localized: "Retry"), nav: nav) } else { elsewhere }
             }
         }
     }
@@ -133,6 +142,23 @@ struct FailureView: View {
     }
 
     private func retry(_ r: RunRequest) { nav.retry(r) }
+}
 
-    private func isRebuild(_ r: RunRequest) -> Bool { if case .rebuild = r { true } else { false } }
+/// One that asks first is named for what it asks about.
+struct RetryButton: View {
+    let request: RunRequest
+    let word: String
+    let nav: ResultNav
+
+    var body: some View {
+        Button(label) { nav.retry(request) }
+    }
+
+    private var label: String {
+        switch request {
+        case .rebuild: String(localized: "Rebuild…")
+        case .update: String(localized: "Update…")
+        default: word
+        }
+    }
 }

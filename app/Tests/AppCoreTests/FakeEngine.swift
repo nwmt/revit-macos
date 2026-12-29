@@ -84,7 +84,8 @@ actor FakeEngine: EngineClient {
 
 @MainActor final class FakeNotifier: Notifier {
     var posts: [(title: String, body: String, url: URL?)] = []
-    func post(title: String, body: String, url: URL?) { posts.append((title, body, url)) }
+    var runs: [URL?] = []
+    func post(title: String, body: String, url: URL?, run: URL?) { posts.append((title, body, url)); runs.append(run) }
 }
 
 enum TestDefaults {

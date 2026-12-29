@@ -12,7 +12,7 @@ struct RunWindow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let w = app.watched {
-                let m = MenuContent.make(status: app.status, watched: w, failure: app.failure, busy: app.isBusy)
+                let m = MenuContent.make(status: app.status, watched: w, failure: app.newFailure, busy: app.isBusy)
                 Text(header(w, m)).font(.headline)
                 if !w.state.actions.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
@@ -117,6 +117,9 @@ struct ResultView: View {
             let kind = run.state.end?.kind
             VStack(alignment: .leading, spacing: 8) {
                 Text(kind == .stopped ? "Stopped." : "Done.").font(.headline)
+                if kind == .stopped, run.record?.request.installs == true, let r = app.recoveryRequest {
+                    RetryButton(request: r, word: String(localized: "Start again"), nav: nav ?? .activity(app, env))
+                }
                 if kind == .ok, let r = run.record?.request, r.installs {
                     HStack {
                         let b = app.status?.bottles.first { $0.name == r.bottle }
@@ -128,7 +131,7 @@ struct ResultView: View {
         } else if let f = app.failure {
             FailureView(app: app, env: env, run: run, failure: f, nav: nav ?? .activity(app, env))
         } else {
-            Text("The task did not end well. Its log has the details.").foregroundStyle(.secondary)   // details closed
+            Text("The task did not end well. Its log has the details.").foregroundStyle(.secondary)
         }
     }
 }

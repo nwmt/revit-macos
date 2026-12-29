@@ -13,7 +13,7 @@ struct DisplayKeysTab: View {
         nonmutating set { env.drafts.display[ref.bottle] = newValue }
     }
 
-    private var phase: SavePhase { SavePhase.of(watched: app.watched, failure: app.failure, bottle: ref.bottle, keys: SettingsDraft.keys) }
+    private var phase: SavePhase { SavePhase.of(watched: app.watched, failure: app.newFailure, bottle: ref.bottle, keys: SettingsDraft.keys) }
 
     var body: some View {
         Form {
@@ -116,7 +116,7 @@ struct GoogleDriveTab: View {
     }
     private var editing: Binding<GDriveDraft> { Binding(get: { draft }, set: { draft = $0 }) }
 
-    private var phase: SavePhase { SavePhase.of(watched: app.watched, failure: app.failure, bottle: ref.bottle, keys: GDriveDraft.keys) }
+    private var phase: SavePhase { SavePhase.of(watched: app.watched, failure: app.newFailure, bottle: ref.bottle, keys: GDriveDraft.keys) }
 
     var body: some View {
         Form {

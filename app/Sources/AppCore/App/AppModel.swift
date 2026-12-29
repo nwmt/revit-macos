@@ -26,7 +26,10 @@ public enum CleanupAnswer: Equatable, Sendable { case report(CleanupReport), ref
 @MainActor @Observable public final class AppModel {
     public private(set) var status: EngineStatus?
     public private(set) var watched: WatchedRun?
-    public private(set) var failure: Failure?
+    public private(set) var failure: Failure? { didSet { failureSeen = false } }
+    private var failureSeen = false
+    /// The failure to tell about; nil once its details were closed. The run keeps its own (failure).
+    public var newFailure: Failure? { failureSeen ? nil : failure }
     public private(set) var engineError: String?
     public private(set) var statusProblem: String?   // why there is no first status; nil once one came
     /// Bottles whose Open was pressed and whose Revit is not up yet (the launcher returns at once).
@@ -69,11 +72,11 @@ public enum CleanupAnswer: Equatable, Sendable { case report(CleanupReport), ref
         if case .stop = r { return nil }
         return r
     }
-    /// What Retry runs: the same request, except that an install interrupted after its bottle was made is a rebuild
+    /// What Retry runs: the same request, except that an install that got as far as its bottle is a rebuild
     /// (the engine refuses to install into an existing bottle; Rebuild goes through its confirmation).
     public var recoveryRequest: RunRequest? {
         guard let r = retryRequest else { return nil }
-        if case .interrupted = failure, case let .install(y, b, s) = r, status?.bottles.contains(where: { $0.name == b }) == true {
+        if case let .install(y, b, s) = r, status?.bottles.contains(where: { $0.name == b }) == true {
             return .rebuild(year: y, bottle: b, source: s)
         }
         return r
@@ -189,7 +192,7 @@ public enum CleanupAnswer: Equatable, Sendable { case report(CleanupReport), ref
         guard case let .report(r) = await cleanup(all: false, dryRun: false) else { return nil }
         if notify, let c = r.closed, !c.isEmpty {
             notifier.post(title: String(localized: "Closed programs left running"),
-                          body: r.items.filter { c.contains($0.pid) }.map(\.name).joined(separator: ", "), url: nil)
+                          body: r.items.filter { c.contains($0.pid) }.map(\.name).joined(separator: ", "), url: nil, run: nil)
         }
         return r
     }
@@ -198,7 +201,7 @@ public enum CleanupAnswer: Equatable, Sendable { case report(CleanupReport), ref
         do { return try await engine.run(args) } catch { engineError = "\(error)"; return nil }
     }
 
-    public func dismissFailure() { failure = nil }
+    public func dismissFailure() { failureSeen = true }
 
     // MARK: starting
 
@@ -344,7 +347,7 @@ public enum CleanupAnswer: Equatable, Sendable { case report(CleanupReport), ref
         default: body = String(localized: "The task failed.")
         }
         let log = w.state.end?.logDir ?? Self.resultValue(w.ctx, "log_dir") ?? ""
-        notifier.post(title: title, body: body, url: log.isEmpty ? nil : URL(fileURLWithPath: log))
+        notifier.post(title: title, body: body, url: log.isEmpty ? nil : URL(fileURLWithPath: log), run: w.ctx)
     }
 
     /// Read now, not from the last status: a file from Finder starts Revit without the app's Open. false also when unknown.

@@ -28,5 +28,7 @@ import Testing
     #expect(NotificationLink.url(from: NotificationLink.userInfo(u)) == u)
     #expect(NotificationLink.url(from: NotificationLink.userInfo(nil)) == nil)
     #expect(NotificationLink.isRelease(NotificationLink.userInfo(u, release: true)))
+    #expect(NotificationLink.run(from: NotificationLink.userInfo(nil, run: URL(fileURLWithPath: "/runs/app-1"))) == "app-1")
+    #expect(NotificationLink.run(from: NotificationLink.userInfo(u)) == nil)
     #expect(!NotificationLink.isRelease(NotificationLink.userInfo(URL(fileURLWithPath: "/l"))))
 }

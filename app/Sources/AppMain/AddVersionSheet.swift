@@ -393,16 +393,9 @@ struct InstallProgressView: View {
         let bottle = w.state.bottle ?? w.record?.request.bottle ?? ""
         let ended = !(w.phase == .running || w.phase == .finishing)
         let ok = w.succeeded && w.state.end?.kind == .ok
-        let title: LocalizedStringKey = if !ended { "Installing Revit \(year)" } else {
-            switch w.state.end?.kind {
-            case .ok: "Revit \(year) is ready"
-            case .partial: "Revit \(year) is installed, with problems"
-            case .stopped: "The install was stopped"
-            default: "Revit \(year) was not installed"
-            }
-        }
+        let title = InstallPhases.title(w.state.command ?? w.record?.request.arguments.first ?? "", year, end: w.state.end?.kind, interrupted: ended)
         let messages = w.state.messages.filter { !ended || $0.level != "error" || w.state.end?.kind == .partial }   // a failure's text is in the result above
-        return SheetPage(title: title,
+        return SheetPage(title: "\(title)",
                          subtitle: ok ? "It is in this app and in the Applications folder of your home folder." : ended ? nil : "You can close this window: the install goes on, and a notification says when it ends. Keep the Mac plugged in.") {
             if ended && !ok { ResultView(app: app, env: env, run: w, nav: .sheet(app, env)) }
             VStack(spacing: 0) {

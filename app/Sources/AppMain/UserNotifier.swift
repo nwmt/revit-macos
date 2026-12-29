@@ -5,7 +5,7 @@ import AppKit
 import UserNotifications
 
 @MainActor final class UserNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
-    var showRun: (() -> Void)?
+    var showRun: ((String?) -> Void)?        // the run's folder name; nil: the last one
     private var asked = false
 
     override init() {
@@ -16,12 +16,12 @@ import UserNotifications
     /// UserNotifications needs a real bundle: a bare binary (swift run) has none.
     static var bundled: Bool { Bundle.main.bundleIdentifier != nil && Bundle.main.bundleURL.pathExtension == "app" }
 
-    func post(title: String, body: String, url: URL?) {
+    func post(title: String, body: String, url: URL?, run: URL?) {
         guard Self.bundled else { return }
         let c = UNUserNotificationCenter.current()
         let content = UNMutableNotificationContent()
         content.title = title; content.body = body
-        content.userInfo = NotificationLink.userInfo(url, release: url.map { $0.scheme == "https" } ?? false)
+        content.userInfo = NotificationLink.userInfo(url, release: url.map { $0.scheme == "https" } ?? false, run: run)
         let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         let first = !asked; asked = true
         Task {
@@ -33,8 +33,9 @@ import UserNotifications
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
         let release = NotificationLink.isRelease(info) ? NotificationLink.url(from: info) : nil
+        let run = NotificationLink.run(from: info)
         await MainActor.run {
-            if let release { NSWorkspace.shared.open(release) } else { showRun?() }   // a new version: its page; a run: progress
+            if let release { NSWorkspace.shared.open(release) } else { showRun?(run) }   // a new version: its page; a run: progress
         }
     }
 

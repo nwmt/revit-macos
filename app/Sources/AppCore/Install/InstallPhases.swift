@@ -42,6 +42,21 @@ public enum InstallPhases {
         }
     }
 
+    /// What the screen of a run is called. command: install, rebuild or update; end: nil while it goes on.
+    public static func title(_ command: String, _ year: String, end: RunResult?, interrupted: Bool = false) -> String {
+        guard let end = end ?? (interrupted ? .failed : nil) else { return MenuContent.verb(command, year) }
+        switch (end, command) {
+        case (.ok, _): return String(localized: "Revit \(year) is ready")
+        case (.partial, _): return String(localized: "Revit \(year) is installed, with problems")
+        case (.stopped, "rebuild"): return String(localized: "The rebuild was stopped")
+        case (.stopped, "update"): return String(localized: "The update was stopped")
+        case (.stopped, _): return String(localized: "The install was stopped")
+        case (_, "rebuild"): return String(localized: "Revit \(year) was not rebuilt")
+        case (_, "update"): return String(localized: "Revit \(year) was not updated")
+        default: return String(localized: "Revit \(year) was not installed")
+        }
+    }
+
     public static func title(_ id: String) -> String {
         switch id {
         case "shims": String(localized: "Prepare")
