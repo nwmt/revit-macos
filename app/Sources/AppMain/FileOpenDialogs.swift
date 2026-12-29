@@ -49,8 +49,8 @@ import AppKit
     func pickBottle(file: String, year: Int, bottles: [String]) -> String? {
         NSApp.activate()
         let a = NSAlert()
-        a.messageText = String(localized: "Open \(file) in which bottle?")
-        a.informativeText = String(localized: "Revit \(String(year)) is in several bottles.")
+        a.messageText = String(localized: "Open \(file) in which Revit \(String(year))?")
+        a.informativeText = String(localized: "This Mac has more than one.")
         for b in bottles { a.addButton(withTitle: b) }
         a.addButton(withTitle: String(localized: "Cancel"))
         let i = a.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue

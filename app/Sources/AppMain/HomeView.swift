@@ -9,7 +9,6 @@ struct HomeView: View {
     @State private var targeted = false
     @State private var query = ""
     @State private var checkingMac = false
-    private static let types = ["rvt", "rfa", "rte", "rft"]
 
     var body: some View {
         let c = HomeContent.make(status: app.status, watched: app.watched, failure: app.failure, starting: Set(app.revitStarting.keys),
@@ -32,7 +31,7 @@ struct HomeView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { footer(c.rows) }
         .overlay { if targeted { DropHint() } }
         .dropDestination(for: URL.self) { urls, _ in
-            let files = urls.filter { Self.types.contains($0.pathExtension.lowercased()) }
+            let files = urls.filter { AppEnvironment.fileTypes.contains($0.pathExtension.lowercased()) }
             guard !files.isEmpty else { return false }
             Task { await env.files?.add(files) }
             return true
@@ -89,9 +88,17 @@ struct HomeView: View {
     @ViewBuilder private func recent(_ c: HomeContent) -> some View {
         let files = c.files(matching: query)
         VStack(alignment: .leading, spacing: 6) {
-            Text("Recent files").font(.title3.weight(.semibold))
+            HStack {
+                Text("Recent files").font(.title3.weight(.semibold))
+                Spacer()
+                if let n = c.openingName(env.files?.opening, among: files) {
+                    ProgressView().controlSize(.small)
+                    Text("Opening \(n)…").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+                Button("Open file…") { env.chooseFiles() }.help("Open a Revit file from any folder (⌘O)")
+            }
             if c.files.isEmpty {
-                Text("Files you open in Revit appear here after you quit it. You can also drop a Revit file on this window.")
+                Text("Files you open in Revit appear here after you quit it. To open one now, press Open file… or drop it on this window.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else if files.isEmpty {
                 Text("No recent file matches “\(query)”.").foregroundStyle(.secondary)

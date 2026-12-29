@@ -103,3 +103,10 @@ private func home(_ bottles: [String], watched: WatchedRun? = nil, failure: Fail
     let c = HomeContent.make(status: nil, watched: nil, failure: nil, starting: [], recent: [:], trackpad: .off, programsLeft: 0)
     #expect(!c.loaded); #expect(try home([]).loaded)
 }
+
+@Test func aFileOnItsWayIsNamedWhenNoRowShowsIt() throws {
+    let c = try home([row("rvt2027-a", "2027")], recent: ["rvt2027-a": [file("House.rvt", path: "/p/House.rvt")]])
+    let house = URL(fileURLWithPath: "/p/House.rvt"), other = URL(fileURLWithPath: "/p/Other.rvt")
+    #expect(c.openingName(house, among: c.files) == nil); #expect(c.openingName(other, among: c.files) == "Other.rvt")
+    #expect(c.openingName(house, among: []) == "House.rvt"); #expect(c.openingName(nil, among: c.files) == nil)
+}

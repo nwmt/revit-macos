@@ -4,6 +4,7 @@
 import AppCore
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct AppMain: App {
@@ -33,6 +34,9 @@ struct AppMain: App {
         .commands {
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { env.router.open(.settings) }.keyboardShortcut(",")
+            }
+            CommandGroup(after: .newItem) {
+                Button("Open File…") { env.chooseFiles() }.keyboardShortcut("o").disabled(env.files == nil)
             }
         }
 
@@ -82,6 +86,17 @@ struct AppMain: App {
 
     func dockChoiceChanged() {
         NSApp.setActivationPolicy(openWindows > 0 || SettingsModel.showsInDock(.standard) ? .regular : .accessory)
+    }
+
+    static let fileTypes = ["rvt", "rfa", "rte", "rft"]
+
+    func chooseFiles() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = Self.fileTypes.compactMap { UTType(filenameExtension: $0) }
+        p.allowsMultipleSelection = true
+        p.message = String(localized: "Each file opens in the Revit it was saved with.")
+        guard p.runModal() == .OK else { return }
+        Task { await files?.add(p.urls) }
     }
 
     func syncMenu() {

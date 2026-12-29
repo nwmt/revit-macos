@@ -61,6 +61,12 @@ public struct HomeContent: Equatable, Sendable {
         }
     }
 
+    /// The file on its way to Revit, when none of the shown rows says so itself.
+    public func openingName(_ url: URL?, among shown: [HomeFile]) -> String? {
+        guard let url, !shown.contains(where: { $0.file.path == url.path }) else { return nil }
+        return url.lastPathComponent
+    }
+
     public static func rows(status: EngineStatus?, watched w: WatchedRun?, starting: Set<String>) -> [HomeRow] {
         let bottles = status?.bottles ?? []
         let active = w.map { $0.phase == .running || $0.phase == .finishing } ?? false
