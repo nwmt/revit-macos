@@ -12,10 +12,13 @@ import AppKit
             Confirm.tell(String(localized: "No report."), out.stderr.trimmingCharacters(in: .whitespacesAndNewlines)); return
         }
         if let why = r.refused { Confirm.tell(String(localized: "No report."), why); return }
+        var copied = false
         if let txt = r.reportTxt, let text = try? String(contentsOfFile: txt, encoding: .utf8) {
-            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
+            NSPasteboard.general.clearContents(); copied = NSPasteboard.general.setString(text, forType: .string)
         }
         if let zip = r.reportZip { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: zip)]) }
-        Confirm.tell(String(localized: "Report copied."), String(localized: "Paste it into a GitHub issue and attach report.zip."))
+        let look = String(localized: "The names of clients and projects may still be in it: read both files before you post them.")
+        if copied { Confirm.tell(String(localized: "Report copied."), String(localized: "Paste it into a GitHub issue and attach report.zip.") + "\n\n" + look) }
+        else { Confirm.tell(String(localized: "Report made, but not copied."), String(localized: "Finder shows the files. Paste the text of report.txt into a GitHub issue and attach report.zip.") + "\n\n" + look) }
     }
 }

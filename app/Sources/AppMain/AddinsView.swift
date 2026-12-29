@@ -8,7 +8,8 @@ struct AddinsView: View {
     let app: AppModel
     let env: AppEnvironment
     @State private var license: (id: String, url: String)?
-    @State private var importFor: String?
+    @State private var importing = false
+    @State private var importFor = ""
 
     private var myRun: Bool {
         guard let r = app.watched?.record?.request, case .addins(let y, let b, _, _) = r else { return false }
@@ -58,9 +59,8 @@ struct AddinsView: View {
                 .padding(20).frame(width: 420)
             }
         }
-        .fileImporter(isPresented: Binding(get: { importFor != nil }, set: { if !$0 { importFor = nil } }), allowedContentTypes: [.item]) { r in
-            if case .success(let u) = r, let id = importFor { Task { await model.importFile(id, u) } }
-            importFor = nil
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { r in
+            if case .success(let u) = r { let id = importFor; Task { await model.importFile(id, u) } }
         }
     }
 
@@ -76,7 +76,7 @@ struct AddinsView: View {
                 Spacer(); Text("installed").foregroundStyle(.secondary)
             case .needsFile:
                 Image(systemName: "doc.badge.plus").foregroundStyle(.secondary); title(r)
-                Spacer(); Button("Choose file…") { importFor = r.id }.disabled(model.working)
+                Spacer(); Button("Choose file…") { importFor = r.id; importing = true }.disabled(model.working)
             case .needsTool(let brew):
                 Image(systemName: "wrench.and.screwdriver").foregroundStyle(.secondary); title(r)
                 Spacer()

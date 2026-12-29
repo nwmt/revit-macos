@@ -56,9 +56,9 @@ struct AiTab: View {
             }
             Section {
                 LabeledContent {
-                    Button("Show Revit…") { Task { await showToAgent(m) } }.disabled(!bottle.running)
+                    Button("Allow…") { Task { await showToAgent(m) } }.disabled(!bottle.running)
                 } label: {
-                    SettingLabel(title: "Let an assistant see Revit", hint: bottle.running ? Text("For computer use tools.") : Text("For computer use tools. Revit is not running."))
+                    SettingLabel(title: "Let an assistant see and use Revit", hint: bottle.running ? Text("For computer use tools.") : Text("For computer use tools. Revit is not running."))
                 }
                 if let s = shown { Text(s) }
                 if let e = showError { Text(e).foregroundStyle(.red) }
@@ -133,15 +133,15 @@ private struct NewConnectionSheet: View {
     @ViewBuilder private var form: some View {
         if model.servers.isEmpty { Text("This Revit has no server for an assistant here.").foregroundStyle(.secondary) }
         ForEach(model.servers, id: \.id) { s in
-            HStack(alignment: .top) {
+            Button { server = s.id; if !s.tiers.contains(tier) { tier = "read" } } label: { HStack(alignment: .top) {
                 Image(systemName: server == s.id ? "largecircle.fill.circle" : "circle")
                 VStack(alignment: .leading, spacing: 1) {
                     Text(s.name)
                     if !s.ready { Text(s.missing).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
                 }
             }
-            .contentShape(Rectangle()).opacity(s.ready ? 1 : 0.6)
-            .onTapGesture { if s.ready { server = s.id; if !s.tiers.contains(tier) { tier = "read" } } }
+            .contentShape(Rectangle()) }
+            .buttonStyle(.plain).disabled(!s.ready).accessibilityAddTraits(server == s.id ? .isSelected : [])
         }
         if let s = picked, s.ready {
             Text(s.note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

@@ -32,7 +32,7 @@ struct AdvancedTab: View {
                         .disabled(bottle.running || !bottle.ready || app.isBusy || app.revitStarting[ref.bottle] != nil)
                 }
                 if let e = logError { Text(e).foregroundStyle(.red) }
-                row("Report the problem", "Makes a report without personal data. Nothing is sent on its own.") {
+                row("Report the problem", "Removes the personal data it recognizes; read it before you post it. Nothing is sent on its own.") {
                     Button("Show logs") { showLogs() }
                     Button("Make report") { Task { await Report.copy(app: app, year: ref.year, bottle: ref.bottle, logDir: nil) } }
                 }
@@ -53,7 +53,7 @@ struct AdvancedTab: View {
                 Text("A copy of this Revit with its settings, add-ins and sign-in, made before a rebuild. It takes little space at first and up to its full size later.")
             }
             Section("Update or start over") {
-                row("Update Revit", "Choose a newer installer from your Autodesk Account. A restore point is made first.") {
+                row("Update Revit", "Choose a newer installer from your Autodesk Account. A restore point is made first when there is room for it.") {
                     Button("Choose installer…") { chooseInstaller() }.disabled(app.isBusy || bottle.running)
                 }
                 row("Rebuild", fixes) {
@@ -76,9 +76,9 @@ struct AdvancedTab: View {
 
     private var fixes: LocalizedStringKey {
         if case .newer(_, let n) = FixesLine.of(built: bottle.built, now: app.status?.shimsNow) {
-            return "Newer fixes are available (\(n)). Installs Revit afresh with them; a restore point is made first."
+            return "Newer fixes are available (\(n)). Installs Revit afresh with them; a restore point is made first when there is room for it."
         }
-        return "Installs Revit afresh with the newest fixes. A restore point is made first."
+        return "Installs Revit afresh with the newest fixes. A restore point is made first when there is room for it."
     }
 
     private func row<C: View>(_ title: LocalizedStringKey, _ hint: LocalizedStringKey, @ViewBuilder _ buttons: () -> C) -> some View {
@@ -129,7 +129,7 @@ struct HealthList: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(checks, id: \.id) { c in
                 VStack(alignment: .leading, spacing: 1) {
-                    Label(c.title, systemImage: symbol(c.status)).foregroundStyle(color(c.status))
+                    Label { Text(c.title) } icon: { Image(systemName: symbol(c.status)).foregroundStyle(color(c.status)) }
                     if !c.detail.isEmpty { Text(c.detail).font(.caption).foregroundStyle(.secondary) }
                     if !c.fix.isEmpty, c.status == "fail" || c.status == "warn" {
                         Text(c.fix).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)

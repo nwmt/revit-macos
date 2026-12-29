@@ -31,9 +31,9 @@ import Testing
     }
 
     @Test func updatePlanFingerprintSeesTheFolderAndTheBlock() throws {
-        func plan(_ from: String, _ blocked: String = "") throws -> RemovePlan {
+        func plan(_ from: String, _ blocked: String = "", now: String = "27.3", newer: Bool = true) throws -> RemovePlan {
             try JSONDecoder.engine.decode(RemovePlan.self, from: Data("""
-            {"command":"update","year":2027,"bottle":"b","delete":[],"notes":[],"from":"\(from)","build_now":"27.3","build_new":"27.4","newer":true,"blocked":"\(blocked)"}
+            {"command":"update","year":2027,"bottle":"b","delete":[],"notes":[],"from":"\(from)","build_now":"\(now)","build_new":"27.4","newer":\(newer),"blocked":"\(blocked)"}
             """.utf8))
         }
         let p = try plan("/a")
@@ -41,6 +41,8 @@ import Testing
         #expect(p.fingerprint == (try plan("/a")).fingerprint)
         #expect(p.fingerprint != (try plan("/b")).fingerprint)
         #expect(p.fingerprint != (try plan("/a", "no")).fingerprint)
+        #expect(p.fingerprint != (try plan("/a", now: "27.5")).fingerprint)
+        #expect(p.fingerprint != (try plan("/a", newer: false)).fingerprint)
     }
 
     @Test func ladderSaysWhyAStepIsOff() {
@@ -50,12 +52,13 @@ import Testing
         #expect(RecoverContent.steps(year: 2027, running: true, busy: false, newest: "p").count == 7)
         let run = off(running: true, busy: false, newest: "p")
         #expect(run[0] == nil && run[1] == nil && run[2] == nil && run[3] == nil && run[5] == nil)
+        #expect(RecoverContent.steps(year: 2027, running: false, busy: false, newest: "p").first { $0.off == nil }?.action == .check)
         #expect(run[4] != nil && run[6] != nil)       // rollback and rebuild want Revit closed
         let idle = off(running: false, busy: false, newest: "p")
-        #expect(idle[0] != nil && idle[1] != nil && idle[4] == nil && idle[6] == nil)
+        #expect(idle[0] != nil && idle[2] != nil && idle[4] == nil && idle[6] == nil)
         #expect(off(running: false, busy: false, newest: nil)[4] != nil)
         let busy = off(running: false, busy: true, newest: "p")
-        #expect(busy[2] != nil && busy[4] != nil && busy[6] != nil && busy[3] == nil && busy[5] == nil)
+        #expect(busy[3] != nil && busy[4] != nil && busy[6] != nil && busy[1] == nil && busy[5] == nil)
         let last = RecoverContent.steps(year: 2027, running: false, busy: false, newest: "p")
         #expect(last[4].action == .rollBack("p") && last[6].danger)
     }

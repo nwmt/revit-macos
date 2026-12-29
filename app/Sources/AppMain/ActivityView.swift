@@ -17,7 +17,7 @@ struct ActivityView: View {
                 List(rows, selection: $selected) { r in
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Circle().fill(color(r.outcome)).frame(width: 8, height: 8)
+                            Circle().fill(color(r.outcome)).frame(width: 8, height: 8).accessibilityLabel(PastRun.words(r.outcome))
                             Text(r.title).lineLimit(1)
                         }
                         Text("\(r.bottle) · \(r.date.formatted(date: .abbreviated, time: .shortened))").font(.caption).foregroundStyle(.secondary)
@@ -74,7 +74,7 @@ private struct PastRun: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(row.bottle.isEmpty ? row.title : "\(row.title) · \(row.bottle)").font(.headline)
-            Text(words).foregroundStyle(.secondary)
+            Text(Self.words(row.outcome)).foregroundStyle(.secondary)
             ForEach(row.state.steps, id: \.id) { s in
                 HStack(spacing: 8) {
                     Text(s.id).font(.system(.body, design: .monospaced))
@@ -90,8 +90,8 @@ private struct PastRun: View {
         }
     }
 
-    private var words: String {
-        switch row.outcome {
+    static func words(_ o: RunRow.Outcome) -> String {
+        switch o {
         case .running: String(localized: "Running")
         case .done: String(localized: "Done")
         case .partial: String(localized: "Done, but some steps failed.")

@@ -7,13 +7,19 @@ import SwiftUI
 
 @MainActor enum Confirm {
     /// A modal alert; true when the user pressed the button.
-    static func ask(_ title: String, _ text: String, button: String, destructive: Bool) -> Bool {
+    static func ask(_ title: String, _ text: String, button: String, keep: String = String(localized: "Cancel"), destructive: Bool) -> Bool {
         NSApp.activate()
         let a = NSAlert()
         a.messageText = title; a.informativeText = text
         let b = a.addButton(withTitle: button); b.hasDestructiveAction = destructive
-        a.addButton(withTitle: String(localized: "Cancel"))
+        a.addButton(withTitle: keep).keyEquivalent = "\u{1b}"
         return a.runModal() == .alertFirstButtonReturn
+    }
+
+    static func stopInstall() -> Bool {
+        ask(String(localized: "Stop the install?"),
+            String(localized: "What is downloaded stays. The Revit that is being installed cannot be used until it is installed again."),
+            button: String(localized: "Stop install"), keep: String(localized: "Keep installing"), destructive: true)
     }
 
     static func tell(_ title: String, _ text: String) {
@@ -100,6 +106,7 @@ struct PlanSheet: View {
     private var isRebuild: Bool {
         switch request { case .plan(.rebuild), .plan(.update): true; default: false }
     }
+    private var clearsAll: Bool { if case .points(_, _, "all") = request { true } else { false } }
     private var blocked: Bool { if case .bottle(let p)? = plan, let b = p.blocked, !b.isEmpty { true } else { false } }
     private var pointPossible: Bool { if case .bottle(let p)? = plan { p.restorePoint == true } else { false } }
 
@@ -117,6 +124,7 @@ struct PlanSheet: View {
             case .points(let p)?:
                 Text("Deleted").font(.headline)
                 lines(p.delete, upTo: true)
+                if clearsAll { Text("After this Revit \(String(year)) cannot be brought back.").foregroundStyle(.red) }
                 if p.unfinished { Text("Files of a run that was cut short").font(.callout) }
             case nil: if problem == nil { ProgressView() }
             }
@@ -126,7 +134,7 @@ struct PlanSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { going?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
-                Button(goWord) { go() }.keyboardShortcut(.defaultAction).tint(destructive ? .red : .accentColor)
+                Button(goWord) { go() }.keyboardShortcut(gate.year == nil ? nil : .defaultAction).tint(destructive ? .red : .accentColor)
                     .disabled(plan == nil || blocked || !gate.open || working || app.isBusy)
             }
         }
@@ -159,7 +167,7 @@ struct PlanSheet: View {
         if p.addinsReset == true { Text("Reset: Revit's settings and add-ins in the bottle.").font(.callout) }
         ForEach(p.kept ?? [], id: \.self) { Text("Kept: \($0)").font(.callout) }
         // a line that names a command is for the terminal: the sheet says the same in words
-        ForEach(p.notes.filter { !$0.contains("./revit") }, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        ForEach(p.notes.filter { !$0.contains("./revit") }, id: \.self) { Text($0).font(.callout).fixedSize(horizontal: false, vertical: true) }
         if isRebuild { LicenseNotice(button: goWord).font(.callout) }
     }
 

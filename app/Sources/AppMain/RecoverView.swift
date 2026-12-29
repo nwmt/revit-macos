@@ -18,7 +18,7 @@ struct RecoverSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Something wrong with Revit \(String(ref.year))?").font(.title3.bold())
-            Text("Start at the top. Each step goes further than the one before it.").foregroundStyle(.secondary)
+            Text("Start at the top and stop when Revit works again.").foregroundStyle(.secondary)
             ForEach(Array(RecoverContent.steps(year: ref.year, running: bottle?.running ?? false, busy: app.isBusy, newest: newest).enumerated()), id: \.offset) { i, s in
                 HStack(alignment: .top, spacing: 12) {
                     Text("\(i + 1)").font(.callout.bold()).frame(width: 22, height: 22).background(Circle().fill(.quaternary))

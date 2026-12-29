@@ -87,6 +87,7 @@ struct RunWindow: View {
     }
 
     private func cancel() {
+        if let r = app.watched?.record?.request, isInstall(r), !Confirm.stopInstall() { return }
         cancelling = true
         Task {
             if case .refused(let why) = await app.cancel() { refusal = why } else { refusal = nil }
