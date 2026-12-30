@@ -1,0 +1,4 @@
+# False positives in old commits: two made-up test values and the name of a Windows function.
+5c98cc4341b3bee20432f1953046cd7fbc2b59ee:tests/test_tools.py:generic-api-key:574
+38d7549de3e9ff1c0a87339c5b8dcc81c96a3366:tests/test_report.py:generic-api-key:198
+eaea149a0c0e5da0e034f3ecdfd52161f2ed67d0:tools/ncrypt-shim/ncrypt.def:generic-api-key:97
