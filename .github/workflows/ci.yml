@@ -32,11 +32,13 @@ jobs:
             run: tests/plans.sh && tests/shims.sh && tests/smoke.sh && tests/app.sh
     name: sandbox (${{ matrix.name }})
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: 7-Zip, as in the job check
         run: command -v 7zz >/dev/null || brew install sevenzip
       - name: Pinned test fixtures (the job check saves them; tests/fixtures.sh checks each sha256)
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/Library/Caches/revit-macos-tests
           key: test-fixtures-${{ hashFiles('tests/*.sh', 'tests/*.py') }}
@@ -48,15 +50,18 @@ jobs:
     # macOS on Apple Silicon: the same /bin/bash 3.2, sips and toolchain users have
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 0   # commit message check walks the PR range
       - name: Repo rules (paths, binaries, English-only, personal data, bash syntax)
         run: .githooks/check-tree
       - name: Commit messages
         if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          for c in $(git rev-list "origin/${{ github.base_ref }}..HEAD"); do
+          for c in $(git rev-list "origin/$BASE_REF..HEAD"); do
             git log -1 --format=%B "$c" > msg.txt
             .githooks/commit-msg msg.txt || { echo "bad message in $c"; exit 1; }
           done
@@ -69,7 +74,7 @@ jobs:
       - name: 7-Zip for the installer tests (tools/installer_source.py reads a fake Create Installer with 7zz)
         run: command -v 7zz >/dev/null || brew install sevenzip
       - name: Pinned test fixtures for the Python tests (tests/fixtures.sh checks each sha256)
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/Library/Caches/revit-macos-tests
           key: test-fixtures-${{ hashFiles('tests/*.sh', 'tests/*.py') }}
@@ -95,7 +100,9 @@ jobs:
     # the menu bar app's Swift tests (app/test.sh): the engine of this repo in a sandbox, no CrossOver, no Revit
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - name: 7-Zip for the engine's installer checks
         run: command -v 7zz >/dev/null || brew install sevenzip
       - name: Swift version

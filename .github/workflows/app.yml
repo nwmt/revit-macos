@@ -19,8 +19,9 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer   # another Xcode gives the trackpad helper another CDHash
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
+          persist-credentials: false
           fetch-depth: 0   # the shim release tag: app/fetch-tools.sh checks the shim sources against it
       - name: Repo rules
         run: .githooks/check-tree
@@ -45,7 +46,7 @@ jobs:
           app/build.sh "$VER"
       - name: Keep the DMG and its sources (pull request, manual run)
         if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: app-dmg
           path: |
