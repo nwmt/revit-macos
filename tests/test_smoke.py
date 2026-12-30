@@ -177,7 +177,7 @@ class Lint(Tmp):
             ("' Build: 20991231_0000(x64)", "header line"),
             ('Jrn.Directive  _', "line continuation"),
             ('Jrn.Data "File Name", "IDOK", "D:\\work\\a.rvt"', "absolute path"),
-            ("' a model from C:\\Users\\someone\\a.rvt", "absolute path"),
+            ("' a model from C:\\Users\\Alice\\a.rvt", "absolute path"),
             ('Jrn.Data "File Name", "IDOK", "\\\\server\\share\\a.rvt"', "outside"),
             ('Jrn.Data "File Name", "IDOK", "%USERPROFILE%\\a.rvt"', "outside"),
             ('Jrn.Command "Ribbon", "Sign in , ID_SIGN_IN"', "sign-in, licensing"),

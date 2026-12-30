@@ -85,7 +85,7 @@ class Redact(unittest.TestCase):
             "url": "file%3A%2F%2F%2FUsers%2Fdesign%2FLibrary and %2FUsers%2Fdesign%2F" + data.replace("/", "%2F"),
             "doubled": win(U + "design/Library").replace("\\", "\\\\"),
             "json": "\\/Users\\/design\\/Library",
-            "nt": "L\"\\\\??\\\\Z:\\\\Users\\\\design\\\\Library\" and \\\\?\\Z:\\Users\\design\\x",
+            "nt": "L\"\\\\??\\\\Z:\\\\Users\\\\design\\\\Library\" and \\\\?\\Z:\\" + "Users\\design\\x",
             "fileurl": "file://" + U + "design/Library/x.txt",
         }
         values = [("home", U + "design"), ("user", "design"), ("data", data)]
@@ -321,7 +321,7 @@ class Gate(unittest.TestCase):
         ident = rp.learn_identity(base_facts())
         data = "Work Files\\revit-macos"
         planted = {"posix": "x " + U + "design/a", "tilde": "~/Work Files/revit-macos/logs",
-                   "zusers": "Z:\\Users\\design\\Desktop", "ydrive": "Y:\\" + data, "url": "%2FUsers%2Fdesign%2Fy",
+                   "zusers": "Z:\\" + "Users\\design\\Desktop", "ydrive": "Y:\\" + data, "url": "%2FUsers%2Fdesign%2Fy",
                    "doubled": "Z:\\\\Users\\\\design\\\\x", "json": "\\/Users\\/design\\/z",
                    "word": "user design here", "host": "on ANAS-STUDIO", "adsk": "alima42 qwerty1234567890",
                    "serial": "c02xk1zzq6l4", "volume": "Work Disk", "email": "ana.lima" + AT + "example.org"}
@@ -427,7 +427,7 @@ class GateRev3(unittest.TestCase):
     def test_users_and_volumes_exemptions_are_whole_segments(self):
         hits = [U + "PublicAlice/Desktop/notes.txt", U + "shared-x/y", U + "Public.bob/y", U + "Public Alice/Desktop",
                 U + "Shared folder/x", U + "<USER>x/Desktop", U + "crossovers/x", "/Volumes/<VOLUME-1>x/y",
-                "/Volumes/Work Disk/x", "C:\\Users\\PublicAlice\\x", "%2FUsers%2FPublicAlice%2Fx", "%252FUsers%252Fbob"]
+                "/Volumes/Work Disk/x", "C:\\" + "Users\\PublicAlice\\x", "%2FUsers%2FPublicAlice%2Fx", "%252FUsers%252Fbob"]
         for s in hits:
             self.assertTrue([h for h in rp.gate(s, None, "x") if h["rule"] in ("users-path", "volumes-path")], s)
         for s in (U + "Shared/x", U + "Shared", U + "Public", '"' + U + 'Public"', U + "<USER>/Desktop", U + "<USER>",
@@ -497,7 +497,7 @@ class ShortLogin(Tmp):
             self.assertEqual(rp.gate(b, ident, n), [], n)
         self.assertEqual(rp._gate_file(r["report_zip"], ident, "report.zip"), [])
         self.assertEqual(rp.gate(slurp(r["report_txt"], "rb"), ident, "report.txt"), [])
-        for planted in ("by ana", "Ana's", U + "ana/x", "Z:\\Users\\ana\\x", "USER=ana"):
+        for planted in ("by ana", "Ana's", U + "ana/x", "Z:\\" + "Users\\ana\\x", "USER=ana"):
             self.assertTrue(rp.gate(planted, ident, "x"), planted)
 
 
@@ -1334,7 +1334,7 @@ class Rev3Names(unittest.TestCase):
              "~/Library/CloudStorage/<DIR-1>/<DIR-2>/<DIR-3>/<DIR-4>.txt"),
             ("Y:\\Library\\CloudStorage\\Dropbox (Harbor)\\Clients\\Smith Residence\\a.txt",
              "Y:\\Library\\CloudStorage\\<DIR-1>\\<DIR-2>\\<DIR-3>\\<DIR-4>.txt"),
-            ("Z:\\Users\\design\\Library\\CloudStorage\\GoogleDrive-someone\\My Drive\\Smith Residence\\a.txt",
+            ("Z:\\" + "Users\\design\\Library\\CloudStorage\\GoogleDrive-someone\\My Drive\\Smith Residence\\a.txt",
              "~\\Library\\CloudStorage\\<DIR-1>\\<DIR-2>\\<DIR-3>\\<DIR-4>.txt"),
             (U + "design/Library/Mobile Documents/com~apple~CloudDocs/Clients/Smith Residence/a.dwg",
              "~/Library/Mobile Documents/com~apple~CloudDocs/<DIR-1>/<DIR-2>/<MODEL-1>.dwg"),

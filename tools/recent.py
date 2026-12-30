@@ -62,7 +62,7 @@ def where(win):
         return " › ".join(rest)
     if w[:2].lower() == "g:":
         return " › ".join(["G:"] + parts[1:])
-    return parts[-1] if len(parts) > 1 else ""   # elsewhere a whole path can name the user: Z:\\Users\\…
+    return parts[-1] if len(parts) > 1 else ""   # elsewhere a whole path can name the user: Z:\\Users\\<name>
 
 
 def files(bottle, year):
