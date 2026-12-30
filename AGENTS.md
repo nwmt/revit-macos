@@ -21,12 +21,19 @@ app/                the menu bar app: AppCore (models, engine client) and AppMai
                     Tests/ (app/test.sh); the scripts that fetch its tools (pinned in app/tools.sh), assemble, sign and
                     make the DMG (app/build.sh); its name, minimum macOS and repository in app/app.conf; how it works inside:
                     app/README.md
-tests/              sandbox tests: revit-cli.sh, plans.sh, steps.sh, shims.sh, app.sh; test_tools.py for the Python helpers
+tests/              sandbox tests: revit-cli.sh, plans.sh, steps.sh, shims.sh, app.sh; test_tools.py for the Python helpers;
+                    policy.sh for the rules of the git hooks
+.githooks/          the git hooks; this project's rules are in policy.sh
 ```
 
 ## Rules
-- Read CONTRIBUTING.md; enable hooks with `git config core.hooksPath .githooks`.
-- English only; no personal data; no binaries except pictures in `docs/images/`. `.githooks/check-tree` must pass.
+- Read CONTRIBUTING.md; enable the hooks with `bash scripts/setup`, once per clone and once per worktree.
+- Run `scripts/verify` before calling work done: the light checks, which also run before every push. The slow suites run
+  in CI. A new light check is a `<part>.sh` in `scripts/verify.d/`.
+- Do not bypass the hooks or weaken a check to make it pass; ask the owner. What the hooks allow or forbid goes
+  in `.githooks/policy.sh`, with a case in `tests/policy.sh`.
+- English only; no personal data; no binaries except pictures in `docs/images/`.
+  `.githooks/check-tree --tree HEAD` must pass.
 - Do not change behavior when editing comments. Shell scripts must pass `bash -n`.
 - Status is factual: "works" only after a real Revit run.
 - One fact, one place: see "Writing docs" in CONTRIBUTING.md.

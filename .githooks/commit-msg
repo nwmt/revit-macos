@@ -1,30 +1,38 @@
 #!/usr/bin/env bash
-# Validate the commit message: "type(scope): description", English, no AI signature.
-. "$(dirname "$0")/lib.sh"
-AI='claude|anthropic|codex|openai|copilot|gemini|chatgpt|cursor|devin|gpt-[0-9]'
-# Only what the author wrote: drop comment lines and everything below the
-# --verbose scissors line (the staged diff may legitimately contain anything).
-MSG="$(sed '/^# -* >8 -*$/,$d' "$1" | grep -v '^#')"
-SUBJECT="$(printf '%s\n' "$MSG" | sed -n '/[^[:space:]]/{s/^[[:space:]]*//;s/[[:space:]]*$//;p;q;}')"
+# Validate the commit message and scan it for secrets.
+HOOKS="$(cd "$(dirname "$0")" && pwd -P)"
+. "$HOOKS/lib.sh" || exit 1
+cleanup="$(git config commit.cleanup)"
+[ $? -le 1 ] || { echo "commit-msg: cannot read commit.cleanup" >&2; exit 1; }
+# Git sets GIT_EDITOR=":" when no editor opens, and then publishes whatever follows a scissors
+# line. In an editor, what follows it is the diff, which check-tree covers.
+editor=1
+[ "${GIT_EDITOR:-}" != : ] || editor=
+case "$cleanup" in
+  strip) mode=strip ;;
+  scissors|whitespace|verbatim) mode= ;;
+  *) mode=${editor:+strip} ;;
+esac
+if [ -z "$editor" ]; then
+  RAW="$(cat "$1")"
+else
+  RAW="$(LC_ALL=C sed '/^# -* >8 -*$/,$d' "$1")"
+fi || { echo "commit-msg: cannot read the message" >&2; exit 1; }
+tmp="$(mktemp)" || { echo "commit-msg: cannot create a temporary file" >&2; exit 1; }
+trap 'rm -f "$tmp"' EXIT
+printf '%s\n' "$RAW" > "$tmp" || { echo "commit-msg: cannot write a temporary file" >&2; exit 1; }
+if ! check_message "$tmp" $mode; then
+  cat >&2 <<END
 
-fail() {
-  echo "Invalid commit message: $1" >&2
-  echo "" >&2
-  echo "Expected examples:" >&2
-  echo "  feat(install): add Revit 2027 support" >&2
-  echo "  fix(wv2fix): avoid USER lock in WebView2" >&2
-  echo "  docs: update version matrix" >&2
-  echo "Allowed types: ${TYPES//|/, }. Scope is optional, kebab-case." >&2
+Expected examples:
+  feat(watch): report expired logins
+  fix(hooks): accept renamed files
+  docs: update onboarding
+Allowed types: ${TYPES//|/, }. Scope is optional, kebab-case.
+END
   exit 1
-}
-
-printf '%s\n' "$MSG" | has_foreign_letters && fail "write it in English (letters A-Z only)."
-printf '%s\n' "$MSG" | grep -Eiq "^[[:space:]]*co-authored-by:.*($AI|noreply@anthropic\.com)" \
-  && fail "remove the AI assistant Co-Authored-By trailer."
-printf '%s\n' "$MSG" | grep -Eiq "(generated|written|created) (with|by).*($AI)" \
-  && fail "remove the \"Generated with …\" line."
-printf '%s\n' "$MSG" | find_personal >/dev/null && fail "remove personal data (email, /Users/<name> path, host name)."
-printf '%s\n' "$SUBJECT" | grep -Eq '^(Merge |Revert "|fixup! |squash! )' && exit 0
-printf '%s\n' "$SUBJECT" | grep -Eq "^($TYPES)(\($KEBAB\))?!?: .*[^[:space:]]$" \
-  || fail 'subject must be "type(scope): description" or "type: description".'
-exit 0
+fi
+if command -v gitleaks >/dev/null 2>&1; then
+  run_gitleaks stdin < "$tmp" || { refuse_message "remove the secret gitleaks found."; exit 1; }
+fi
+chain_hook commit-msg /dev/null "$@"

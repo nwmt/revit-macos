@@ -53,18 +53,9 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-          fetch-depth: 0   # commit message check walks the PR range
-      - name: Repo rules (paths, binaries, English-only, personal data, bash syntax)
-        run: .githooks/check-tree
-      - name: Commit messages
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          for c in $(git rev-list "origin/$BASE_REF..HEAD"); do
-            git log -1 --format=%B "$c" > msg.txt
-            .githooks/commit-msg msg.txt || { echo "bad message in $c"; exit 1; }
-          done
+          fetch-depth: 0   # the shim release tag, for the comparison below
+      - name: Repo rules under this Mac's /bin/bash 3.2 (rules.yml runs them on Linux)
+        run: .githooks/check-tree --tree HEAD
       - name: Pinned prebuilt shims match the sources
         run: |
           . scripts/lib/shims.sh

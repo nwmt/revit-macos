@@ -1,16 +1,242 @@
 #!/usr/bin/env bash
-# Gate for what gets published: branch names, and check-tree on every commit being pushed
-# (not the working tree: an uncommitted fix must not hide a leak still in history).
-. "$(dirname "$0")/lib.sh"
+# Gate for what gets published: branch names, tooling changes pushed straight to main,
+# check-tree and the message of every commit being pushed (an uncommitted fix must not hide
+# a leak still in history), a gitleaks scan and scripts/verify for every pushed tip.
+HOOKS="$(cd "$(dirname "$0")" && pwd -P)"
+. "$HOOKS/lib.sh" || exit 1
+url="${2:-}"
+TMP="$(mktemp -d)" || { echo "pre-push: cannot create a temporary directory" >&2; exit 1; }
+trap 'rm -rf "$TMP"' EXIT
+cat > "$TMP/refs" && exec 3< "$TMP/refs" || { echo "pre-push: cannot read the ref list" >&2; exit 1; }
+# The scan must read the objects that are sent, not local stand-ins for them. /dev/null as the
+# graft file still prints git's deprecation hint; a missing file is silent.
+export GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE="$TMP/no-grafts"
+load_policy
 rc=0
 ZERO='^0+$'
-# stdin: <local ref> <local sha> <remote ref> <remote sha>
-while read -r _ lsha rref rsha; do
-  [[ "$lsha" =~ $ZERO ]] && continue            # deletion
-  case "$rref" in refs/heads/*) b="${rref#refs/heads/}"; branch_ok "$b" || { branch_help; rc=1; } ;; esac
-  if [[ "$rsha" =~ $ZERO ]]; then range=("$lsha" --not --remotes); else range=("$rsha..$lsha"); fi
-  while read -r c; do
-    "$(dirname "$0")/check-tree" "$c" >/dev/null || rc=1
-  done < <(git rev-list "${range[@]}")
+NL='
+'
+# .gitleaks.toml and .gitleaksignore can switch the secret scan off, .claude/settings.json the agent hooks.
+GUARDED=".githooks/*$NL.github/*${NL}tests/hooks.sh${NL}tests/hooks.d/*$NL.gitleaks.toml$NL.gitleaksignore"
+GUARDED="$GUARDED${NL}scripts/setup${NL}scripts/verify${NL}scripts/verify.d/*${NL}scripts/link-skills"
+GUARDED="$GUARDED$NL.claude/settings.json$NL$MAIN_GUARD_PATHS"
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-push: gitleaks is required: brew install gitleaks" >&2
+  rc=1
+fi
+
+# Only what the server lists right now counts as published: tracking refs go stale when
+# a remote is repointed or pushes to another URL. No answer means nothing is excluded.
+listed=
+unknown=0
+published=()
+list_published() {
+  local heads sha ref
+  [ -z "$listed" ] || return 0
+  listed=1
+  heads="$(git ls-remote --heads -- "$url" </dev/null)" || return 0
+  while read -r sha ref; do
+    [ -n "$sha" ] || continue
+    if git cat-file -e "$sha^{commit}" 2>/dev/null; then published+=("$sha"); else unknown=$((unknown + 1)); fi
+  done <<END
+$heads
+END
+}
+
+check_messages() { # <commit>...
+  local c why
+  for c; do
+    if ! git log --no-show-signature -1 --format=%B "$c" -- > "$TMP/msg"; then
+      echo "pre-push: cannot read the message of $c" >&2
+      rc=1
+      continue
+    fi
+    if ! why="$(check_message "$TMP/msg" 2>&1)"; then
+      printf 'pre-push: bad message in %s\n%s\n' "${c:0:12}" "$why" >&2
+      rc=1
+    fi
+    cat "$TMP/msg" >> "$TMP/said" || rc=1
+  done
+}
+
+# An annotated tag carries its own message, and may point to another tag.
+check_tags() { # <oid>
+  local obj=$1 type name why
+  while :; do
+    if ! type="$(git cat-file -t "$obj")"; then break; fi
+    [ "$type" = tag ] || return 0
+    git cat-file tag "$obj" > "$TMP/tag" && LC_ALL=C sed '1,/^$/d' "$TMP/tag" > "$TMP/msg" || break
+    name="$(LC_ALL=C sed -n 's/^tag //p' "$TMP/tag" | head -1)"
+    if ! why="$(check_text "$TMP/msg" 2>&1)"; then
+      printf 'pre-push: bad message in tag %s\n%s\n' "$name" "$why" >&2
+      rc=1
+    fi
+    cat "$TMP/msg" >> "$TMP/said" || break
+    obj="$(LC_ALL=C sed -n '1s/^object //p' "$TMP/tag")"
+  done
+  echo "pre-push: cannot read the tag $obj" >&2
+  rc=1
+}
+
+# A rewind would drop commits without listing them, so main only moves forward from a tip we have.
+guard_main() { # <old> <new>
+  local old=$1 new=$2 commits c path found="$NL"
+  if ! git merge-base --is-ancestor "$old" "$new" 2>/dev/null; then
+    echo "pre-push: main only moves forward; fetch, rebase onto origin/main and push again" >&2
+    rc=1
+    return
+  fi
+  # Not the list the other checks use: published on a branch is not approved for main.
+  if ! commits="$(git rev-list "$old..$new")"; then
+    echo "pre-push: cannot list the commits pushed to refs/heads/main" >&2
+    rc=1
+    return
+  fi
+  # Each commit (for a merge, only what differs from every parent, so that files already on
+  # main are not counted), then each merge of the old tip and the result against that tip,
+  # which catches a merge that rolls a file back.
+  # --no-renames: a tooling file moved or deleted shows up under its old path too.
+  if ! (
+    merges="$(git rev-list --merges --ancestry-path "$old..$new")" || exit 1
+    for c in $commits; do
+      git diff-tree -c -r --root --ignore-submodules=none -z --no-renames --no-commit-id --name-only "$c" || exit 1
+    done
+    for c in $merges $new; do
+      git diff-tree -r --ignore-submodules=none -z --no-renames --name-only "$old" "$c" || exit 1
+    done
+  ) > "$TMP/changed"; then
+    echo "pre-push: cannot list the files changed on main" >&2
+    rc=1
+    return
+  fi
+  while IFS= LC_ALL=C read -r -d '' path; do
+    case "$found" in *"$NL$path$NL"*) continue ;; esac
+    ! banned "$path" "$GUARDED" || found="$found$path$NL"
+  done < "$TMP/changed"
+  [ "$found" != "$NL" ] || return 0
+  echo "pre-push: tooling changes reach main only through a pull request:" >&2
+  found="${found#"$NL"}"
+  printf '  %s\n' "${found%"$NL"}" | sed '2,$s/^/  /' >&2
+  rc=1
+}
+
+# git status shows neither kind of hidden file, so verify could test other content than is pushed.
+refuse_hidden_files() {
+  local entry path flag word sq="'" esc="'\\''"
+  if ! git ls-files -v -z > "$TMP/flags"; then
+    echo "pre-push: cannot read the index flags" >&2
+    rc=1
+    return
+  fi
+  while IFS= LC_ALL=C read -r -d '' entry; do
+    path=${entry:2}
+    case "${entry:0:1}" in
+      [[:lower:]]) flag=assume-unchanged ;;
+      S) case "$path" in scripts/*) flag=skip-worktree ;; *) continue ;; esac ;;
+      *) continue ;;
+    esac
+    case "$path" in
+      *[!A-Za-z0-9_./-]*) word=${path//$sq/$esc}; word=$sq$word$sq ;;
+      *) word=$path ;;
+    esac
+    echo "pre-push: $path is marked $flag, so scripts/verify would not test what is pushed;" \
+      "run git update-index --no-$flag -- $word" >&2
+    rc=1
+  done < "$TMP/flags"
+}
+
+# A tip without a stamp can only be verified as the clean checkout.
+verify_tips() {
+  local i head tree changed run=
+  if ! head="$(git rev-parse -q --verify HEAD)" || ! tree="$(git rev-parse -q --verify "$head^{tree}")" \
+    || ! changed="$(git status --porcelain --untracked-files=no --ignore-submodules=none)"; then
+    head= tree= changed=
+  fi
+  for ((i = 0; i < ${#TIPS[@]}; i++)); do
+    "$BASH" scripts/verify --check "${TIPS[i]}" </dev/null 3<&- && continue
+    if [ -z "$changed" ] && [ "$(git rev-parse -q --verify "${TIPS[i]}^{tree}")" = "$tree" ]; then
+      run=1
+    elif [ -n "$changed" ]; then
+      echo "pre-push: commit or stash your changes, or run scripts/verify on a clean tree" >&2
+      rc=1
+    else
+      echo "pre-push: check out ${NAMES[i]} and run scripts/verify" >&2
+      rc=1
+    fi
+  done
+  [ -n "$run" ] && [ $rc = 0 ] || return 0
+  refuse_hidden_files
+  [ $rc = 0 ] || return 0
+  git -c core.quotePath=false ls-files --others --exclude-standard | sed 's/^/pre-push: not in this push: /' >&2
+  if ! "$BASH" scripts/verify </dev/null 3<&-; then
+    rc=1
+  elif [ "$(git rev-parse -q --verify HEAD)" != "$head" ]; then
+    echo "pre-push: HEAD moved while scripts/verify ran; push again" >&2
+    rc=1
+  elif ! changed="$(git status --porcelain --untracked-files=no --ignore-submodules=none)" || [ -n "$changed" ]; then
+    echo "pre-push: scripts/verify changed tracked files; commit them and push again" >&2
+    rc=1
+  fi
+}
+
+TIPS=()
+NAMES=()
+full_failed=
+# stdin: <local ref> <local oid> <remote ref> <remote oid>
+while read -r _ loid rref roid <&3; do
+  if [[ "$loid" =~ $ZERO ]]; then
+    [ "$rref" != refs/heads/main ] || { echo "pre-push: main cannot be deleted" >&2; rc=1; }
+    continue
+  fi
+  case "$rref" in refs/heads/*) branch_ok "${rref#refs/heads/}" || { branch_help; rc=1; } ;; esac
+  if ! tip="$(git rev-parse -q --verify "$loid^{commit}")"; then
+    echo "pre-push: $rref points to a $(git cat-file -t "$loid" 2>/dev/null) object; only commits can be pushed" >&2
+    rc=1
+    continue
+  fi
+  TIPS+=("$tip")
+  name=${rref#refs/heads/}
+  NAMES+=("${name#refs/tags/}")
+  before=$rc full=
+  list_published
+  if ! [[ "$roid" =~ $ZERO ]] && git cat-file -e "$roid^{commit}" 2>/dev/null; then
+    range=("$loid" --not "$roid" "${published[@]}")
+  else
+    range=("$loid" --not "${published[@]}")
+    full=1 rc=0
+  fi
+  if ! commits="$(git rev-list "${range[@]}")"; then
+    echo "pre-push: cannot list the commits pushed to $rref" >&2
+    rc=1 full_failed=$full
+    continue
+  fi
+  if ! : > "$TMP/said"; then
+    echo "pre-push: cannot write a temporary file" >&2
+    exit 1
+  fi
+  check_messages $commits
+  check_tags "$loid"
+  # The first push of a new main has nothing to be reviewed against.
+  if [ "$rref" = refs/heads/main ] && ! [[ "$roid" =~ $ZERO ]]; then
+    guard_main "$roid" "$loid"
+  fi
+  "$HOOKS/check-tree" --commits "${range[@]}" || rc=1
+  if command -v gitleaks >/dev/null 2>&1; then
+    scan_patches "${range[@]}" || rc=1
+    if ! run_gitleaks stdin < "$TMP/said"; then
+      echo "pre-push: secret in a message pushed to $rref, or the message scan failed" >&2
+      rc=1
+    fi
+  fi
+  if [ -n "$full" ]; then
+    [ $rc = 0 ] || full_failed=1
+    [ $before = 0 ] || rc=1
+  fi
 done
+if [ -n "$full_failed" ] && [ $unknown -gt 0 ]; then
+  echo "pre-push: run git fetch and push again: $unknown branch(es) on the server are not known here, so the whole history was checked" >&2
+fi
+# Last, so that a push refused anyway does not cost a verify run.
+[ $rc != 0 ] || [ "$PREPUSH_VERIFY" = 0 ] || verify_tips
+chain_hook pre-push "$TMP/refs" "$@" || rc=1
 exit $rc

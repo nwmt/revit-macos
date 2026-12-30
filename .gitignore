@@ -53,3 +53,7 @@ __pycache__/
 
 # ---- the app (SwiftPM build output) ----
 app/.build/
+
+# ---- the maintainer's local tooling ----
+.claude/
+.copier-answers.yml

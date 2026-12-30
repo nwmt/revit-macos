@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Prepare a clone for work: check the tools, enable the git hooks.
+# Safe to rerun. Usage: bash scripts/setup
+root="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "setup: run this inside the repository" >&2; exit 1; }
+cd "$root" || exit 1
+problems=0
+ok() { echo "setup: ok    $*"; }
+warn() { echo "setup: WARN  $*" >&2; }
+bad() { echo "setup: FAIL  $*" >&2; problems=1; }
+ver_ge() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = "$2" ]; }
+
+for t in git perl python3; do command -v "$t" >/dev/null 2>&1 && ok "$t" || bad "$t not found: xcode-select --install"; done
+command -v gitleaks >/dev/null 2>&1 && ok gitleaks || bad "gitleaks not found: brew install gitleaks"
+
+# The secret scan refuses to run past a git warning; count-objects reads the config that causes one.
+case "$(git count-objects 2>&1 >/dev/null)" in
+  *warning:*)
+    git count-objects >/dev/null
+    bad "git prints a warning, and gitleaks stops reading at the first one. Fix what it names, then retry" ;;
+esac
+git_ver="$(git --version | grep -Eo '[0-9]+(\.[0-9]+)+' | head -1)"
+ver_ge "$git_ver" 2.31 || bad "git $git_ver is too old for the secret scan: update git to 2.31+"
+
+# Git silently skips a hook that is missing or not executable.
+for f in commit-msg pre-commit pre-push check-tree policy-read; do
+  [ -f ".githooks/$f" ] && [ -x ".githooks/$f" ] || bad ".githooks/$f is missing or not executable"
+done
+
+# Chained to a global hooks path that ours would otherwise shadow
+global="$(git config --global --includes --path core.hooksPath)"
+found=$?
+own="$(cd .githooks && pwd -P)"
+if [ $found -gt 1 ]; then
+  bad "cannot read the global hooks path (git config --global core.hooksPath)"
+elif [ -n "$global" ] && [ "$(cd "$global" 2>/dev/null && pwd -P)" != "$own" ]; then
+  if git config hooks.chainPath "$global"; then
+    ok "global hooks in $global that have a namesake in .githooks/ run after it"
+    orphaned=
+    for f in "$global"/*; do
+      case "$f" in *.sample) continue ;; esac
+      [ ! -f "$f" ] || [ ! -x "$f" ] || [ -f ".githooks/${f##*/}" ] || orphaned="$orphaned ${f##*/}"
+    done
+    [ -z "$orphaned" ] || warn "global hooks in $global no longer run:$orphaned"
+  else
+    bad "could not save the global hooks path"
+  fi
+else
+  git config --unset hooks.chainPath 2>/dev/null
+fi
+hooks="$(git rev-parse --git-common-dir)/hooks"
+shadowed=
+for f in "$hooks"/*; do
+  case "$f" in *.sample) continue ;; esac
+  [ ! -f "$f" ] || [ ! -x "$f" ] || shadowed="$shadowed ${f##*/}"
+done
+[ -z "$shadowed" ] || warn "hooks in $hooks no longer run:$shadowed"
+
+hooks_active() {
+  used="$(git config --path core.hooksPath)" && [ "$(cd "$used" 2>/dev/null && pwd -P)" = "$own" ]
+}
+if ! git config core.hooksPath .githooks; then
+  bad "could not enable hooks (git config core.hooksPath)"
+else
+  scope="$(git config --show-scope core.hooksPath)"
+  scope="${scope%%[[:space:]]*}"
+  # Some tools point each worktree they make at the hooks of the main checkout.
+  if ! hooks_active && [ "$scope" = worktree ] &&
+    git config --worktree core.hooksPath .githooks; then
+    ok "this worktree used the hooks in $used; now it uses its own"
+  fi
+  if hooks_active; then ok "hooks enabled"
+  else bad "hooks are not enabled: core.hooksPath is $used, set in the $scope scope of git config"; fi
+fi
+
+if [ $problems = 0 ]; then echo "setup: done"; else echo "setup: done with problems (see above)"; fi
+exit $problems
