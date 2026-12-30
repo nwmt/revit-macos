@@ -58,7 +58,8 @@ repo_copy() { # the repo as git sees it (tracked and new files, working-tree con
 }
 engine_files() { # the engine paths of the bundle (Global Constraints of the plan), NUL-separated, from $R
   (cd "$R" && git ls-files -z --cached --others --exclude-standard -- revit install.sh scripts tools installers/CHECKSUMS.txt LICENSE) \
-    | tr '\0' '\n' | grep -vx -e scripts/get-toolchain.sh -e scripts/build-shims.sh -e scripts/build-release.sh | tr '\n' '\0'
+    | tr '\0' '\n' | grep -vx -e scripts/get-toolchain.sh -e scripts/build-shims.sh -e scripts/build-release.sh \
+      -e scripts/setup -e scripts/verify -e 'scripts/verify\.d/.*' | tr '\n' '\0'
 }
 fake_bundle() { # $1 = app path: the engine of $R, fake shims, fixture tools, the marker
   local app="$1" e="$1/Contents/Resources/engine" res="$1/Contents/Resources" s f
@@ -164,7 +165,8 @@ miss=""; for f in "Contents/MacOS/Test App" Contents/Info.plist Contents/Resourc
 check "bundle: layout" [ -z "$miss" ]
 miss=""; for f in revit install.sh scripts/run-steps.sh scripts/check-bundle.sh; do [ -x "$E/$f" ] || miss+=" $f"; done
 check "bundle: engine scripts stay executable" [ -z "$miss" ]
-extra=""; for f in tests docs .git internal app scripts/get-toolchain.sh scripts/build-shims.sh scripts/build-release.sh; do
+extra=""; for f in tests docs .git internal app scripts/get-toolchain.sh scripts/build-shims.sh scripts/build-release.sh \
+  scripts/setup scripts/verify scripts/verify.d; do
   [ ! -e "$E/$f" ] || extra+=" $f"; done
 check "bundle: no tests, docs, git, app sources or dev-only scripts" [ -z "$extra" ]
 # stdin a terminal, as the command asks; script(1) refuses when stdout is a socket, as it can be under a harness

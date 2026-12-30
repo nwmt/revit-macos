@@ -42,10 +42,11 @@ plutil -lint -s "$HB/Contents/Info.plist"
 cp "$HELPER" "$HB/Contents/MacOS/$APP_NAME Trackpad"; chmod 755 "$HB/Contents/MacOS/$APP_NAME Trackpad"
 
 # the engine as git sees it (tracked and new files, not ignored ones), without the dev-only scripts: run directly,
-# they write into the engine folder and download a compiler; in the app nothing calls them
+# they write into the engine folder and download a compiler, or serve only a git clone; in the app nothing calls them
 (cd "$ROOT" && git ls-files -z --cached --others --exclude-standard -- revit install.sh scripts tools installers/CHECKSUMS.txt LICENSE \
   | while IFS= read -r -d '' f; do
-      case "$f" in scripts/get-toolchain.sh|scripts/build-shims.sh|scripts/build-release.sh) continue ;; esac
+      case "$f" in scripts/get-toolchain.sh|scripts/build-shims.sh|scripts/build-release.sh) continue ;;
+        scripts/setup|scripts/verify|scripts/verify.d/*) continue ;; esac
       [ -e "$f" ] && printf '%s\0' "$f"
     done | cpio -p0dm --quiet "$E")
 cp -R "$TOOLS/shims/." "$E/build/"; echo "$SHIMS_VERSION" > "$E/build/.prebuilt"
