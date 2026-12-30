@@ -21,7 +21,7 @@ accept_codes() { # $1 = exit code, rest = codes that mean success. Wine gives th
 }
 
 run_exe() { # $1 = name, $2 = Mac path, rest = switches. Copied to C:\<name>.exe: some programs (msidb) silently fail
-  # to read Z:\Users\…. Returns the program's code
+  # to read Z:\Users\<name>. Returns the program's code
   local name="$1" src="$2" rc; shift 2
   cp "$src" "$B/drive_c/$name.exe" || return 1
   w "C:\\$name.exe" "$@"; rc=$?

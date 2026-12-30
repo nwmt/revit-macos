@@ -191,7 +191,7 @@ EXEMPT_RX = re.compile(r"(?i)(?:program files(?: \(x86\))?" + SEP + r"autodesk" 
 # escaped backslash and an x
 WINE_LINE = re.compile(r"(?:^|[\s:])[0-9a-f]{4}:(?:[0-9a-f]{4}:)?(?:err|warn|fixme|trace|info|Call|Ret):")
 XESC_RX = re.compile(r"(?<!\\)((?:\\\\)*)((?:\\x[89a-fA-F][0-9a-fA-F]){2,}|\\x[0-9a-fA-F]{4})")
-# a backslash that is neither doubled nor one of Wine's escapes: a raw path (C:\users\...), where \x2026 is a folder
+# a backslash that is neither doubled nor one of Wine's escapes: a raw path (C:\users\<name>), where \x2026 is a folder
 RAW_BACKSLASH = re.compile(r"(?<!\\)(?:\\\\)*\\(?![\\xnrt\"0])")
 
 # ---- files: never opened, never a member ----
