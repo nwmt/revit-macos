@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0   # the shim release tag: app/fetch-tools.sh checks the shim sources against it
       - name: Repo rules
-        run: .githooks/check-tree
+        run: .githooks/check-tree --tree HEAD
       - name: 7-Zip for the tests (tests/app.sh reads a fake Create Installer with 7zz)
         run: command -v 7zz >/dev/null || brew install sevenzip
       - name: Bundle tests (/bin/bash 3.2)

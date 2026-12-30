@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Usage: scripts/verify [<part>...] | scripts/verify --check <commit>
+# A part is scripts/verify.d/<part>.sh; with no arguments it checks in full, and exit 3 with
+# a last line saying why means "skipped".
+# A hook exports GIT_DIR and friends, which would aim the parts' git calls at this repository.
+unset $(git rev-parse --local-env-vars)
+root="$(git rev-parse --show-toplevel)" && cd "$root" || { echo "verify: run this inside the repository" >&2; exit 1; }
+common="$(git rev-parse --git-common-dir)" || exit 1
+stamps="$common/verified"
+dir=scripts/verify.d
+# A replace ref must not lend its tree to another commit.
+g() { git --no-replace-objects "$@"; }
+tree_of() { g rev-parse -q --verify "$1^{tree}"; }
+is_part() { case "${1##*/}" in .*) return 1 ;; *.sh) return 0 ;; esac; return 1; }
+
+if [ "${1:-}" = --check ]; then
+  [ $# = 2 ] || { echo "usage: scripts/verify --check <commit>" >&2; exit 2; }
+  tree="$(tree_of "$2")" || exit 1
+  entry="$(g ls-tree "$tree" -- "$dir")" || exit 1
+  listed="$(set -o pipefail; g ls-tree -z "$tree" -- "$dir/" | tr '\000' '\n')" || exit 1
+  has=
+  # A symlinked folder is not listed, but a run would follow it.
+  case "$entry" in ''|'040000 '*) ;; *) has=1 ;; esac
+  while IFS='	' read -r meta path; do
+    case "$meta" in *' blob '*) ! is_part "$path" || has=1 ;; esac
+  done <<END || { echo "verify: cannot read the file list" >&2; exit 1; }
+$listed
+END
+  [ -n "$has" ] || exit 0
+  [ "${CI:-}" != true ] && [ -f "$stamps/$tree" ]
+  exit
+fi
+
+parts=()
+if [ $# = 0 ]; then
+  for f in "$dir"/*.sh; do
+    [ -f "$f" ] && is_part "$f" || continue
+    f="${f##*/}"
+    parts+=("${f%.sh}")
+  done
+else
+  for p; do
+    case "$p" in ''|.*|-*|*[!A-Za-z0-9._-]*) p_file= ;; *) p_file="$dir/$p.sh" ;; esac
+    [ -f "$p_file" ] || { echo "verify: no such part: $p" >&2; exit 2; }
+    parts+=("$p")
+  done
+fi
+
+clean() {
+  local out
+  out="$(g status --porcelain --untracked-files=normal --ignore-submodules=none)" && [ -z "$out" ] || return 1
+  # Status does not look at files marked assume-unchanged or skip-worktree.
+  out="$(g ls-files -v)" || return 1
+  printf '%s\n' "$out" | LC_ALL=C grep '^[a-zS] ' >/dev/null
+  [ $? = 1 ]
+}
+
+stamp=
+if [ $# = 0 ] && tree="$(tree_of HEAD)"; then
+  rm -f "$stamps/$tree" || { echo "verify: cannot remove the old stamp $stamps/$tree" >&2; exit 1; }
+  [ "${CI:-}" = true ] || [ ${#parts[@]} = 0 ] || ! clean || stamp=$tree
+fi
+
+out="$(mktemp)" || { echo "verify: cannot create a temporary file" >&2; exit 1; }
+trap 'rm -f "$out"' EXIT
+nice='nice -n 15'
+[ "${CI:-}" != true ] || nice=
+passed=
+for p in "${parts[@]}"; do
+  $nice "$BASH" "$dir/$p.sh" </dev/null 2>&1 | tee "$out"
+  case ${PIPESTATUS[0]} in
+    0) passed="$passed${passed:+ }$p" ;;
+    3)
+      why="$(LC_ALL=C tr -d '\r' < "$out" | LC_ALL=C sed -n '/[^[:space:]]/h;${x;p;}')"
+      echo "verify: skipped $p (${why:-no reason given})"
+      stamp= ;;
+    *) echo "verify: failed $p"; exit 1 ;;
+  esac
+done
+
+if [ -n "$stamp" ] && clean && [ "$(tree_of HEAD)" = "$stamp" ]; then
+  if mkdir -p "$stamps" && : > "$stamps/$stamp"; then
+    ls -t "$stamps" | tail -n +201 | while IFS= read -r old; do rm -f "$stamps/$old"; done
+  else
+    echo "verify: cannot save the stamp in $stamps" >&2
+  fi
+fi
+if [ ${#parts[@]} = 0 ]; then echo "verify: ok (no parts in $dir)"
+else echo "verify: ok (${passed:-every part was skipped})"; fi

@@ -1,9 +1,37 @@
 #!/usr/bin/env bash
-# Block what must never reach a public repo: wrong branch names, non-English text,
-# personal data, installers and other binaries. Checks the whole staged snapshot.
-. "$(dirname "$0")/lib.sh"
+# Block what must never be committed: wrong branch names, check-tree violations, secrets.
+HOOKS="$(cd "$(dirname "$0")" && pwd -P)"
+. "$HOOKS/lib.sh" || exit 1
 rc=0
-BR="$(git symbolic-ref --short -q HEAD)"
-if [ -n "$BR" ] && ! branch_ok "$BR"; then branch_help; rc=1; fi
-"$(dirname "$0")/check-tree" >/dev/null || rc=1
+br="$(git symbolic-ref --short -q HEAD)"
+# 1 is a detached HEAD.
+case $? in
+  0) branch_ok "$br" || { branch_help; rc=1; } ;;
+  1) ;;
+  *) echo "pre-commit: cannot read the current branch" >&2; rc=1 ;;
+esac
+# check-tree sees only what is staged; a reject left in the folder is an update not yet resolved.
+if rej="$(git -c core.quotePath=false ls-files -co -- '*.rej')"; then
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    # Only an ignored folder excuses one; a global ignore must not.
+    case "$path" in
+      */*) ! git -c core.excludesFile=/dev/null check-ignore -q -- "${path%/*}/" || continue ;;
+    esac
+    report conflict-marker "$path"
+  done <<END || rc=1
+$rej
+END
+  [ "$RC" = 0 ] || rc=1
+else
+  echo "pre-commit: cannot list reject files" >&2
+  rc=1
+fi
+"$HOOKS/check-tree" --index || rc=1
+if command -v gitleaks >/dev/null 2>&1; then
+  scan_staged || rc=1
+else
+  echo "pre-commit: gitleaks not found, staged secrets not scanned (pre-push requires it)" >&2
+fi
+chain_hook pre-commit /dev/null "$@" || rc=1
 exit $rc

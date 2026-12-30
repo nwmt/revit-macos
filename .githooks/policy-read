@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# policy-read <policy.sh>                       declared values, "KEY<TAB>item" per line,
+#                                               "HAS_CHECK<TAB>1" if policy_check_file exists
+# policy-read <policy.sh> --check <sha> <path>  findings of policy_check_file
+# A good run ends with "END<TAB>ok"; a caller must treat any other result as a failure.
+# Runs in its own process, so policy.sh cannot replace anything in the engine.
+exec </dev/null
+. "$(cd "$(dirname "$0")" && pwd -P)/lib.sh" || exit 2
+case "$#:${2:-}" in
+  1:|4:--check) ;;
+  *) echo "usage: policy-read <policy.sh> [--check <sha> <path>]" >&2; exit 2 ;;
+esac
+# Prefixed, because policy.sh shares this namespace.
+_pr_file=$1 _pr_mode=${2:-} _pr_sha=${3:-} _pr_path=${4:-}
+_pr_tab=$'\t' _pr_nl=$'\n' _pr_done=$'\037'
+[ -f "$_pr_file" ] || exit 1
+"$BASH" -n "$_pr_file" || exit 1
+# A CR ends up inside the values, where no glob matches it.
+LC_ALL=C grep -U -q $'\r' "$_pr_file"
+[ $? = 1 ] || { echo "policy-read: $_pr_file has CRLF line endings" >&2; exit 1; }
+case "$_pr_file" in */*) ;; *) _pr_file="./$_pr_file" ;; esac
+readonly _pr_keys="$POLICY_KEYS"
+# A name with one of these prefixes that is not a key is a typo, which would be silently ignored.
+_pr_engine_like() {
+  case "$1" in LANG_*|FORBID_*|ALLOW_*|LARGE_*|MAX_*|MAIN_GUARD_*|CONFIRM_*|PREPUSH_*) return 0 ;; esac
+  return 1
+}
+readonly -f _pr_engine_like
+# Inherited ones too, or the environment would pass for the policy.
+_pr_names="$(compgen -v)" || exit 1
+for _pr_key in $_pr_names; do
+  ! _pr_engine_like "$_pr_key" || unset "$_pr_key"
+done
+unset $_pr_keys
+unset -f policy_check_file
+# Never inside ||, && or if: bash ignores set -e there, and a broken line would go unnoticed.
+set -e -o pipefail
+. "$_pr_file" >&2
+set +e +o pipefail
+IFS=" $_pr_tab$_pr_nl"
+
+_pr_names="$(builtin compgen -v)" || exit 1
+for _pr_key in $_pr_names; do
+  _pr_engine_like "$_pr_key" || continue
+  case " $_pr_keys " in *" $_pr_key "*) continue ;; esac
+  echo "policy-read: $_pr_file sets $_pr_key, which is not a variable of the hooks" >&2
+  exit 1
+done
+
+for _pr_key in $_pr_keys; do
+  # An array would read as its first item only.
+  if _pr_decl="$(builtin declare -p "$_pr_key" 2>/dev/null)"; then
+    _pr_decl=${_pr_decl#declare -}
+    case "${_pr_decl%% *}" in
+      *[aA]*) echo "policy-read: $_pr_key takes a string, not an array" >&2; exit 1 ;;
+    esac
+  fi
+  _pr_rest="${!_pr_key-}$_pr_nl"
+  while [ -n "$_pr_rest" ]; do
+    _pr_item="${_pr_rest%%"$_pr_nl"*}"
+    _pr_rest="${_pr_rest#*"$_pr_nl"}"
+    _pr_item="${_pr_item#"${_pr_item%%[![:blank:]]*}"}"
+    _pr_item="${_pr_item%"${_pr_item##*[![:blank:]]}"}"
+    [ -n "$_pr_item" ] || continue
+    if [ "$_pr_key" = FORBID_EXT ]; then
+      case "$_pr_item" in
+        .*|*[[:blank:]]*)
+          echo "policy-read: FORBID_EXT takes one extension per line, with no space and no leading dot" >&2
+          exit 1 ;;
+      esac
+    fi
+    [ -n "$_pr_mode" ] || builtin printf '%s\t%s\n' "$_pr_key" "$_pr_item"
+  done
+done
+
+if [ -z "$_pr_mode" ]; then
+  ! declare -F policy_check_file >/dev/null || builtin printf 'HAS_CHECK\t1\n'
+elif declare -F policy_check_file >/dev/null; then
+  # The closing byte is missing when the function exits instead of returning.
+  _pr_rest="$(set -e; policy_check_file "$_pr_sha" "$_pr_path"; builtin printf '%s' "$_pr_done")"
+  [ $? = 0 ] || exit 1
+  case "$_pr_rest" in *"$_pr_done") ;; *) exit 1 ;; esac
+  _pr_rest="${_pr_rest%"$_pr_done"}"
+  case "$_pr_rest" in ''|*"$_pr_nl") ;; *) _pr_rest="$_pr_rest$_pr_nl" ;; esac
+  _pr_shape="^[A-Za-z0-9][A-Za-z0-9_-]*($_pr_tab[0-9]*($_pr_tab[^$_pr_tab]*)?)?\$"
+  while [ -n "$_pr_rest" ]; do
+    _pr_item="${_pr_rest%%"$_pr_nl"*}"
+    _pr_rest="${_pr_rest#*"$_pr_nl"}"
+    [[ $_pr_item =~ $_pr_shape ]] \
+      || { echo "policy-read: policy_check_file printed a line that is not <rule>[<TAB><line>[<TAB><fix>]]" >&2; exit 1; }
+    builtin printf '%s\n' "$_pr_item"
+  done
+fi
+builtin printf 'END\tok\n'

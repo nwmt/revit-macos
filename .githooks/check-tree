@@ -1,49 +1,304 @@
 #!/usr/bin/env bash
-# Checks one snapshot of the repo: what is staged (default) or a commit.
-#   .githooks/check-tree            the index (pre-commit)
-#   .githooks/check-tree <commit>   a commit (pre-push runs it for every commit it publishes)
-# Rules: allowed paths only, no binaries (but pictures in docs/images/) or big files, bash syntax, letters A-Z only, no personal data.
-cd "$(git rev-parse --show-toplevel)" || exit 1
-. .githooks/lib.sh
-REV="${1:-}"
-if [ -n "$REV" ]; then SRC=("$REV"); PFX="$REV:"; LABEL="commit $(git rev-parse --short "$REV")"
-else SRC=(--cached); PFX=":"; LABEL="staged files"; fi
-rc=0
-NAME_THEN_UTF8='\$[A-Za-z_][A-Za-z0-9_]*[^'$'\x01''-'$'\x7f'']'
-bad() { echo "$LABEL: $1" >&2; [ -n "${2:-}" ] && printf '%s\n' "$2" | head -10 | sed 's/^/  /' >&2; rc=1; }
+# Checks what is about to enter the repository.
+#   check-tree --index                staged changes (pre-commit)
+#   check-tree --commits <rev-list>   changes made by every listed commit (pre-push, CI)
+#   check-tree --tree <rev>           every file of a revision (CI)
+# Exit 0 (clean), 1 (violation), 2 (bad call or git failure). Matched text is never printed.
+HOOKS="$(cd "$(dirname "$0")" && pwd -P)"
+. "$HOOKS/lib.sh" || exit 2
+top="$(git rev-parse --show-toplevel)" && cd "$top" || exit 2
 
-if [ -n "$REV" ]; then files="$(git -c core.quotePath=true ls-tree -r --name-only "$REV")"; else files="$(git -c core.quotePath=true ls-files --cached)"; fi
-text="$(git grep -I --name-only -e '' "${SRC[@]}" | sed "s|^$REV:||")"
+EMPTY_TREE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
+LARGE_KB=5120
+NL='
+'
+TAB='	'
+ENGINE_PATHS='docs/specs/*
+docs/plans/*
+docs/handoffs/*
+docs/superpowers/*
+.claude/skills/*
+CLAUDE.md
+*/CLAUDE.md
+CLAUDE.local.md
+*/CLAUDE.local.md'
+ENGINE_EXT='rvt rfa rte rft rvg dwg dxf ifc nwc nwd nwf 3dm skp exe msi dll zip 7z rar iso dmg pkg log dmp'
 
-while IFS= read -r f; do
-  [ -z "$f" ] && continue
-  case "$f" in '"'*) bad "file name git has to quote (use plain letters, digits, spaces and .-_): $f"; continue ;; esac
-  case "$f" in
-    internal/*|logs/*|toolchain/*|build/*|dist/*) bad "private or generated path: $f" ;;
-    installers/README.md|installers/CHECKSUMS.txt) ;;
-    installers/*) bad "installers stay local: $f" ;;
+usage() { echo "usage: check-tree --index | --commits <rev-list args...> | --tree <rev>" >&2; exit 2; }
+
+TMP="$(mktemp -d)" || exit 2
+trap 'rm -rf "$TMP"' EXIT
+LIST="$TMP/list" BLOB="$TMP/blob" SCAN="$TMP/scan" HITS="$TMP/hits"
+
+load_policy
+
+# Read once rather than per file: it starts several processes.
+PATTERNS="$(personal_patterns)" || { report scanner .git/info/denylist; exit 1; }
+personal_patterns() { printf '%s\n' "$PATTERNS"; }
+
+ext_globs=
+for ext in $ENGINE_EXT; do ext_globs="$ext_globs*.$ext$NL"; done
+rest="$FORBID_EXT$NL"
+while [ -n "$rest" ]; do
+  ext="${rest%%"$NL"*}"
+  rest="${rest#*"$NL"}"
+  [ -z "$ext" ] || ext_globs="$ext_globs*.$ext$NL"
+done
+
+# Writes $SCAN, every line as "p:<number>:<text>", with binary content cut into its strings.
+# Exit 10 (text), 11 (binary) or 12 (image matching its extension); anything else is a failure.
+probe() {
+  perl -e '
+    my ($ext, $in, $out) = @ARGV;
+    open my $i, "<:raw", $in or exit 2;
+    open my $o, ">:raw", $out or exit 2;
+    defined read($i, my $head, 8000) or exit 2;
+    seek $i, 0, 0 or exit 2;
+    my %magic = (png => qr/^\x89PNG/, jpg => qr/^\xff\xd8\xff/, jpeg => qr/^\xff\xd8\xff/,
+      gif => qr/^GIF8/, webp => qr/^RIFF.{4}WEBP/s);
+    my $image = $magic{$ext} && $head =~ $magic{$ext};
+    my $binary = $image || index($head, "\0") >= 0;
+    my ($size, $front, $open) = (0, 0, 0);
+    while (my $line = <$i>) {
+      $size += length $line;
+      # "read" in the shell drops an unterminated last line of a scanner report.
+      $line .= "\n" unless $line =~ /\n\z/;
+      if ($binary) {
+        my @parts = ($line);
+        # UTF-16 text has a NUL between the letters.
+        if (index($line, "\0") >= 0) { (my $wide = $line) =~ tr/\0//d; push @parts, $wide }
+        for (@parts) {
+          print $o "p:$.:$_\n" for grep { length } split /[\x00-\x08\x0a-\x1f\x7f]+/;
+        }
+        next;
+      }
+      print $o "p:$.:$line";
+      if ($. == 1) {
+        print "lfs\n" if $line =~ m{^version https://git-lfs\.github\.com/spec/v1};
+        $open = $line =~ /^(?:\xef\xbb\xbf)?---[ \t]*\r*$/;
+      } elsif ($open && $line =~ /^---\r*$/) { $front = $.; $open = 0 }
+      print "conflict $.\n" if $line =~ /^(?:<{7}|>{7})(?: |\r?$)/;
+      print "bash-name-utf8 $.\n" if $line =~ /\$[A-Za-z_][A-Za-z0-9_]*[\x80-\xff]/;
+    }
+    $front = $. if $open;
+    print "size $size\nfront $front\n";
+    close $o or exit 2;
+    exit($image ? 12 : $binary ? 11 : 10)' "$1" "$BLOB" "$SCAN"
+}
+
+env_values() {
+  perl -ne '$f = 1 unless /^\s*(?:#|$)/ || /^[A-Za-z_]\w*=(?:<[^>]*>)?\r?$/; END { $? = $? ? 2 : $f ? 10 : 11 }' < "$BLOB"
+  scan_status $?
+}
+
+check_content() { # <sha> <path>
+  local sha=$1 path=$2 base ext= image= kind info word value size= front=0 lfs= marks= names= binary limit last hit n shell= rc
+  base="${path##*/}"
+  shopt -s nocasematch
+  case "$base" in
+    .env.example) ;;
+    .env*) shopt -u nocasematch; report forbidden-path "$path"; return ;;
   esac
-  lower="$(printf '%s' "$f" | tr '[:upper:]' '[:lower:]')"
-  case "$lower" in
-    *.exe|*.msi|*.msp|*.msu|*.dll|*.sys|*.7z|*.zip|*.cab|*.iso|*.dmg|*.pkg|*.tar|*.gz|*.xz|*.lic|*.rvt|*.rfa|*.rte|*.log|*.dmp)
-      bad "binary, installer or log file: $f" ;;
+  case "$base" in
+    *.pem|*.key|*.pfx|*.p12) shopt -u nocasematch; report forbidden-extension "$path"; return ;;
   esac
-  size="$(git cat-file -s "$PFX$f")" || { bad "cannot read: $f"; continue; }
-  [ "$size" -gt 1048576 ] && bad "file over 1 MB: $f ($size bytes)"
-  case "$f" in docs/images/*/*) want="" ;; docs/images/*.png) want=89504e470d0a1a0a ;; docs/images/*.jpg) want=ffd8ff ;; *) want="" ;; esac
-  if [ -n "$want" ]; then
-    case "$(git cat-file blob "$PFX$f" | head -c 8 | xxd -p)" in "$want"*) ;; *) bad "not the picture its name says: $f" ;; esac
-  elif [ "$size" -gt 0 ] && ! grep -qxF -- "$f" <<<"$text"; then bad "binary content: $f"; fi
-  case "$f" in *.sh|revit|.githooks/*|scripts/lib/cxwine) git show "$PFX$f" | bash -n 2>/dev/null || bad "bash syntax error: $f"
-    # bash 3.2 in a UTF-8 locale reads a letter such as … after $name as part of the name: write ${name}…
-    hits="$(git show "$PFX$f" | LC_ALL=C grep -nE "$NAME_THEN_UTF8")" && bad "\$name before a non-ASCII letter, use \${name}: $f" "$hits" ;;
+  case "$base" in
+    *.png) image=png ;; *.jpg) image=jpg ;; *.jpeg) image=jpeg ;; *.gif) image=gif ;; *.webp) image=webp ;;
   esac
-done <<<"$files"
+  shopt -u nocasematch
 
-# every line of every text file as path:line:text
-lines="$(git grep -n -I -e '' "${SRC[@]}")"
-hits="$(printf '%s\n' "$lines" | SHOW=1 has_foreign_letters)" && bad "letters outside A-Z (English only):" "$hits"
-hits="$(printf '%s\n' "$lines" | find_personal)" && bad "personal data (use a placeholder such as <name>, \$HOME or ~):" "$hits"
+  git cat-file blob "$sha" > "$BLOB" || { report scanner "$path"; return; }
+  info="$(probe "$image")"
+  kind=$?
+  case $kind in 10|11|12) ;; *) report scanner "$path"; return ;; esac
+  while read -r word value; do
+    case "$word" in
+      size) size=$value ;;
+      front) front=$value ;;
+      lfs) lfs=1 ;;
+      conflict) marks="$marks $value" ;;
+      bash-name-utf8) names="$names $value" ;;
+    esac
+  done <<END_OF_INFO
+$info
+END_OF_INFO
+  [ -n "$size" ] || { report scanner "$path"; return; }
 
-[ $rc -eq 0 ] && echo "check-tree: ok ($LABEL)"
-exit $rc
+  binary=
+  [ $kind = 10 ] || binary=--binary
+  find_personal $binary < "$SCAN" > "$HITS"
+  case $? in
+    0)
+      [ -s "$HITS" ] || report scanner "$path"
+      while read -r hit; do
+        if [ $kind != 10 ]; then report personal-data "$path"; break; fi
+        report personal-data "$path" "${hit##*[: ]}"
+      done < "$HITS" ;;
+    1) ;;
+    *) report scanner "$path" ;;
+  esac
+
+  if banned "$base" .env.example; then
+    env_values
+    case $? in 0) report env-example "$path" ;; 1) ;; *) report scanner "$path" ;; esac
+  fi
+
+  if ! matches_any "$path" "$ALLOW_PATHS"; then
+    if banned "$path" "$ENGINE_PATHS$NL$FORBID_PATHS"; then report forbidden-path "$path"; return; fi
+    if banned "$path" "$ext_globs"; then report forbidden-extension "$path"; return; fi
+  fi
+  if banned "$path" '*.rej'; then report conflict-marker "$path"; return; fi
+
+  if [ -n "$image" ]; then
+    [ "$size" -le $((10#$MAX_IMAGE_KB * 1024)) ] || report image-too-large "$path"
+    [ $kind = 12 ] || report image-signature "$path"
+    return
+  fi
+  limit=$((10#$MAX_FILE_KB))
+  if matches_any "$path" "*.lock${NL}package-lock.json$NL*/package-lock.json$NL$LARGE_FILES"; then limit=$LARGE_KB; fi
+  if [ "$size" -gt $((limit * 1024)) ]; then report too-large "$path"; return; fi
+  if [ $kind = 11 ]; then
+    matches_any "$path" "$ALLOW_BINARY" || report binary "$path"
+    return
+  fi
+  if [ -n "$lfs" ]; then report lfs-pointer "$path"; return; fi
+
+  if ! matches_any "$path" "$LANG_EXEMPT"; then
+    last=$size
+    if matches_any "$path" "$LANG_EXEMPT_BODY" && banned "$base" '*.md' && ! banned "$base" AGENTS.md; then
+      last=$front
+    fi
+    SHOW=1 has_foreign_letters < "$SCAN" > "$HITS"
+    case $? in
+      0)
+        [ -s "$HITS" ] || report scanner "$path"
+        while IFS=: read -r word n value; do
+          [ "$n" -gt "$last" ] || report english-only "$path" "$n"
+        done < "$HITS" ;;
+      1) ;;
+      *) report scanner "$path" ;;
+    esac
+  fi
+
+  for n in $marks; do report conflict-marker "$path" "$n"; done
+
+  case "$path" in
+    *.sh) shell=1 ;;
+    .githooks/*|scripts/*) case "$base" in *.*) ;; *) shell=1 ;; esac ;;
+  esac
+  if [ -n "$shell" ]; then
+    for n in $names; do report bash-name-utf8 "$path" "$n"; done
+    "$BASH" -n "$BLOB" 2>/dev/null
+    rc=$?
+    case $rc in 0) ;; 1|2) report bash-syntax "$path" ;; *) report scanner "$path" ;; esac
+  fi
+}
+
+project_check() { # <sha> <path>
+  local out rest item rule line fix
+  if out="$("$HOOKS/policy-read" "$HOOKS/policy.sh" --check "$1" "$2")"; then
+    rest="$out$NL"
+    while [ -n "$rest" ]; do
+      item="${rest%%"$NL"*}"
+      rest="${rest#*"$NL"}"
+      if [ "$item" = "END${TAB}ok" ] && [ -z "$rest" ]; then return; fi
+      rule="${item%%"$TAB"*}" line= fix=
+      case "$item" in *"$TAB"*) line="${item#*"$TAB"}" ;; esac
+      case "$line" in *"$TAB"*) fix="${line#*"$TAB"}" line="${line%%"$TAB"*}" ;; esac
+      case "$rule" in ''|*[!A-Za-z0-9_-]*) break ;; esac
+      case "$line" in *[!0-9]*) break ;; esac
+      report "$rule" "$2" "$line" "$fix"
+    done
+  fi
+  report policy .githooks/policy.sh
+  exit 1
+}
+
+# The name itself is personal here, or may be, so it is not printed.
+check_name() { # <path> <object or state> <command that finds it>
+  local hit
+  [ -n "$SUSPECT_NAMES" ] || return 0
+  hit="$(printf '%s\n' "$1" | find_personal)"
+  case $?${hit:+hit} in
+    0hit) report personal-data "the name of a file, $2" '' "rename it; find it with: $3" ;;
+    1) return 0 ;;
+    *) report scanner "the name of a file, $2" ;;
+  esac
+  return 1
+}
+
+check_entry() { # <mode> <sha> <path>
+  check_name "$3" "object ${2:0:12}" "$FIND_OBJECT$2" || return
+  case "$1" in
+    120000) report symlink "$3"; return ;;
+    160000) report submodule "$3"; return ;;
+  esac
+  check_content "$2" "$3"
+  [ -z "${HAS_CHECK:-}" ] || project_check "$2" "$3"
+}
+
+check_raw() {
+  local meta path seen="//" mode sha
+  # Bash 5 in a UTF-8 locale reads past the NUL after half a character.
+  while IFS= LC_ALL=C read -r -d '' meta && IFS= LC_ALL=C read -r -d '' path; do
+    set -- $meta
+    mode=$2 sha=$4
+    # No path holds "//".
+    case "$seen" in *"//$sha $path//"*) continue ;; esac
+    seen="$seen$sha $path//"
+    check_entry "$mode" "$sha" "$path"
+  done
+}
+
+check_tree_records() {
+  local rec meta path
+  while IFS= LC_ALL=C read -r -d '' rec; do
+    meta="${rec%%"$TAB"*}" path="${rec#*"$TAB"}"
+    set -- $meta
+    check_entry "$1" "$3" "$path"
+  done
+}
+
+# A listing goes through a file, not a pipe, so a failing git command stops the check
+# instead of looking like an empty, clean result.
+list() {
+  "$@" > "$LIST" || { echo "check-tree: git failed: $*" >&2; exit 2; }
+  # One scan of all names, so that only a suspect listing costs a scan per file.
+  LC_ALL=C tr '\000' '\n' < "$LIST" | find_personal >/dev/null
+  case "${PIPESTATUS[*]}" in
+    '0 1') SUSPECT_NAMES= ;;
+    '0 0') SUSPECT_NAMES=1 ;;
+    *) report scanner 'the list of file names'; exit 1 ;;
+  esac
+}
+FIND_OBJECT='git log --all --name-status --find-object='
+
+case "${1:-}" in
+  --index)
+    FIND_OBJECT='git ls-files -s | grep '
+    base=HEAD
+    git rev-parse -q --verify HEAD >/dev/null || base=$EMPTY_TREE
+    list git diff-index --cached --ignore-submodules=none -z --no-renames --diff-filter=AMT "$base"
+    check_raw < "$LIST"
+    # An unmerged path has no staged content, so the listing above leaves it out.
+    list git diff-index --cached --ignore-submodules=none -z --no-renames --name-only --diff-filter=U "$base"
+    while IFS= LC_ALL=C read -r -d '' path; do
+      check_name "$path" "unmerged" "git status" || continue
+      report conflict-marker "$path" '' 'resolve the conflict, then git add the file'
+    done < "$LIST" ;;
+  --commits)
+    shift
+    [ $# -gt 0 ] || usage
+    revs="$(git rev-list "$@")" || exit 2
+    for c in $revs; do
+      list git diff-tree -r -m --root --ignore-submodules=none -z --no-renames --no-commit-id --diff-filter=AMT "$c"
+      check_raw < "$LIST"
+    done ;;
+  --tree)
+    [ -n "${2:-}" ] || usage
+    git rev-parse -q --verify "$2^{tree}" >/dev/null || { echo "check-tree: unknown revision: $2" >&2; exit 2; }
+    list git ls-tree -r -z "$2"
+    check_tree_records < "$LIST" ;;
+  *) usage ;;
+esac
+exit $RC

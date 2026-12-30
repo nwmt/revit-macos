@@ -1,0 +1,96 @@
+name: Rules
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer push to a pull request cancels its older run; every push to main keeps its own run.
+  group: rules-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Commit range
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            range="origin/$BASE_REF..HEAD"
+          elif [[ "$BEFORE" =~ ^0+$ ]] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            # New branch, or a force push left the old tip unreachable: check all of history.
+            range="$AFTER"
+          else
+            range="$BEFORE..$AFTER"
+          fi
+          echo "RANGE=$range" >> "$GITHUB_ENV"
+          echo "range: $range"
+
+      - name: Install gitleaks
+        run: |
+          f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$f" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$f"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$f" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Repository rules on the whole tree
+        run: .githooks/check-tree --tree HEAD
+
+      - name: Repository rules on every commit of the range
+        run: .githooks/check-tree --commits $RANGE
+
+      - name: Commit messages
+        run: |
+          commits="$(git rev-list $RANGE)" || { echo "cannot list the commits of $RANGE"; exit 1; }
+          for c in $commits; do
+            git log -1 --format=%B "$c" > "$RUNNER_TEMP/msg.txt"
+            # ":" says no editor ran, so comments and scissors text are checked as published.
+            GIT_EDITOR=":" .githooks/commit-msg "$RUNNER_TEMP/msg.txt" || { echo "bad message in $c"; exit 1; }
+          done
+
+      - name: Branch name
+        if: github.event_name == 'pull_request'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          . .githooks/lib.sh
+          branch_ok "$HEAD_REF" || { branch_help; exit 1; }
+
+      - name: Secrets in the range
+        # The engine's scan: bare gitleaks passes when its git call fails or an attribute hides the patch.
+        run: |
+          HOOKS="$PWD/.githooks"
+          . "$HOOKS/lib.sh"
+          scan_patches $RANGE || exit 1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # A project without Python has nothing to cache, which fails the job.
+          enable-cache: false
+
+      - name: Workflow security
+        run: uv tool run --exclude-newer '7 days' zizmor==1.33.1 --offline .github/workflows
+
+      - name: Tests of the rules
+        run: bash tests/policy.sh

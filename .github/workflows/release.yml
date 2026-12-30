@@ -16,7 +16,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Repo rules
-        run: .githooks/check-tree
+        run: .githooks/check-tree --tree HEAD
       - name: Build shims package
         run: ./scripts/build-release.sh "${GITHUB_REF_NAME#v}"
       - name: Publish release
