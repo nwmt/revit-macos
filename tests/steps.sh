@@ -1078,7 +1078,7 @@ check "pyrevit 2020: an existing user config is kept" eval '[ "$(head -1 "$PYU")
 reset; pyrevit_bottle 2024 pyrevit7/pyRevit_7.0.0.26278_signed.exe; run_steps 2024 rvt2024-t pyrevit
 expect "pyrevit 2024 installs" 0 "pyrevit"; check "pyrevit 7: the admin config is copied too" eval '[ "$(head -1 "$PYU")" = admin ]'
 check "pyrevit 7: telemetry and update checks off" pyrevit_off "$PYU"
-reset; pyrevit_bottle 2027 pyrevit7/pyRevit_7.1.0.26319_signed.exe; sed -i '' '/pyRevit-setup.exe/d' "$RULES"; run_steps 2027 rvt2027-t pyrevit
+reset; pyrevit_bottle 2027 pyrevit7/pyRevit_7.2.0.26357_signed.exe; sed -i '' '/pyRevit-setup.exe/d' "$RULES"; run_steps 2027 rvt2027-t pyrevit
 expect "pyrevit 2027 without any config installs" 0 "pyrevit"; check "pyrevit 2027: a user config with the keys only" pyrevit_off "$PYU"
 
 # ---- add-in catalog ----
