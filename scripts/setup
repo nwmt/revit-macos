@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepare a clone for work: check the tools, enable the git hooks.
+# Prepare a clone for work: check tools, enable the repo hooks.
 # Safe to rerun. Usage: bash scripts/setup
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "setup: run this inside the repository" >&2; exit 1; }
 cd "$root" || exit 1
@@ -7,10 +7,13 @@ problems=0
 ok() { echo "setup: ok    $*"; }
 warn() { echo "setup: WARN  $*" >&2; }
 bad() { echo "setup: FAIL  $*" >&2; problems=1; }
+version_of() { grep -Eo '[0-9]+(\.[0-9]+)+' | head -1; }
 ver_ge() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = "$2" ]; }
 
-for t in git perl python3; do command -v "$t" >/dev/null 2>&1 && ok "$t" || bad "$t not found: xcode-select --install"; done
-command -v gitleaks >/dev/null 2>&1 && ok gitleaks || bad "gitleaks not found: brew install gitleaks"
+for t in git bash perl; do command -v "$t" >/dev/null 2>&1 && ok "$t" || bad "$t not found"; done
+perl -MUnicode::Normalize -e1 2>/dev/null && ok "perl Unicode::Normalize" || bad "perl lacks Unicode::Normalize: use a full perl or git distribution"
+if command -v gitleaks >/dev/null 2>&1; then ok "gitleaks"
+else bad "gitleaks not found. macOS: brew install gitleaks; others: https://github.com/gitleaks/gitleaks/releases"; fi
 
 # The secret scan refuses to run past a git warning; count-objects reads the config that causes one.
 case "$(git count-objects 2>&1 >/dev/null)" in
@@ -18,8 +21,13 @@ case "$(git count-objects 2>&1 >/dev/null)" in
     git count-objects >/dev/null
     bad "git prints a warning, and gitleaks stops reading at the first one. Fix what it names, then retry" ;;
 esac
-git_ver="$(git --version | grep -Eo '[0-9]+(\.[0-9]+)+' | head -1)"
+
+# The 2.54 limit matters only for config-based hooks (hook.<name>.event)
+git_ver="$(git --version | version_of)"
 ver_ge "$git_ver" 2.31 || bad "git $git_ver is too old for the secret scan: update git to 2.31+"
+if [ -n "$(git config --get-regexp '^hook\..*\.event$' 2>/dev/null)" ] && ! ver_ge "$git_ver" 2.54; then
+  warn "git $git_ver skips your config-based hooks (hook.*) next to this repo's hooks; update git to 2.54+"
+fi
 
 # Git silently skips a hook that is missing or not executable.
 for f in commit-msg pre-commit pre-push check-tree policy-read; do
@@ -47,6 +55,10 @@ elif [ -n "$global" ] && [ "$(cd "$global" 2>/dev/null && pwd -P)" != "$own" ]; 
 else
   git config --unset hooks.chainPath 2>/dev/null
 fi
+previous="$(git config --local --path core.hooksPath)"
+if [ -n "$previous" ] && [ "$(cd "$previous" 2>/dev/null && pwd -P)" != "$own" ]; then
+  warn "core.hooksPath was $previous, and the hooks there no longer run"
+fi
 hooks="$(git rev-parse --git-common-dir)/hooks"
 shadowed=
 for f in "$hooks"/*; do
@@ -71,6 +83,8 @@ else
   if hooks_active; then ok "hooks enabled"
   else bad "hooks are not enabled: core.hooksPath is $used, set in the $scope scope of git config"; fi
 fi
+
+if [ -d .githooks/agent ]; then . .githooks/agent/setup.sh || bad ".githooks/agent/setup.sh failed"; fi
 
 if [ $problems = 0 ]; then echo "setup: done"; else echo "setup: done with problems (see above)"; fi
 exit $problems

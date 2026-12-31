@@ -21,7 +21,7 @@ GUARDED=".githooks/*$NL.github/*${NL}tests/hooks.sh${NL}tests/hooks.d/*$NL.gitle
 GUARDED="$GUARDED${NL}scripts/setup${NL}scripts/verify${NL}scripts/verify.d/*${NL}scripts/link-skills"
 GUARDED="$GUARDED$NL.claude/settings.json$NL$MAIN_GUARD_PATHS"
 if ! command -v gitleaks >/dev/null 2>&1; then
-  echo "pre-push: gitleaks is required: brew install gitleaks" >&2
+  echo "pre-push: gitleaks is required. macOS: brew install gitleaks; others: https://github.com/gitleaks/gitleaks/releases" >&2
   rc=1
 fi
 

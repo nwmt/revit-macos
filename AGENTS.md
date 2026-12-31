@@ -22,7 +22,7 @@ app/                the menu bar app: AppCore (models, engine client) and AppMai
                     make the DMG (app/build.sh); its name, minimum macOS and repository in app/app.conf; how it works inside:
                     app/README.md
 tests/              sandbox tests: revit-cli.sh, plans.sh, steps.sh, shims.sh, app.sh; test_tools.py for the Python helpers;
-                    policy.sh for the rules of the git hooks
+                    hooks.sh for the git hooks, with this project's rules in hooks.d/
 .githooks/          the git hooks; this project's rules are in policy.sh
 ```
 
@@ -31,7 +31,7 @@ tests/              sandbox tests: revit-cli.sh, plans.sh, steps.sh, shims.sh, a
 - Run `scripts/verify` before calling work done: the light checks, which also run before every push. The slow suites run
   in CI. A new light check is a `<part>.sh` in `scripts/verify.d/`.
 - Do not bypass the hooks or weaken a check to make it pass; ask the owner. What the hooks allow or forbid goes
-  in `.githooks/policy.sh`, with a case in `tests/policy.sh`.
+  in `.githooks/policy.sh`, with a case in `tests/hooks.d/project.sh`.
 - English only; no personal data; no binaries except pictures in `docs/images/`.
   `.githooks/check-tree --tree HEAD` must pass.
 - Do not change behavior when editing comments. Shell scripts must pass `bash -n`.

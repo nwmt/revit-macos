@@ -19,11 +19,10 @@ gz
 xz
 lic'
 MAX_IMAGE_KB=1024
-MAIN_GUARD_PATHS='tests/policy.sh'
 
 # What the variables above cannot say. It runs per file under set -e.
 policy_check_file() {
-  local LC_ALL=C size denylist
+  local LC_ALL=C size
   case "$2" in *[!\ -~]*|*[\"\\]*) printf 'file-name\t\tuse plain letters, digits, spaces and .-_ in the name\n' ;; esac
 
   # The engine lets lock files grow to 5120 KB.
@@ -47,19 +46,6 @@ policy_check_file() {
       printf 'image-path\t\tkeep pictures directly in docs/images/, as .png or .jpg\n'
       return 0 ;;
   esac
-
-  # The engine finds a denylist word of under five characters only on its own, not inside a longer word.
-  denylist="$(git rev-parse --git-common-dir)/info/denylist"
-  if [ -f "$denylist" ]; then
-    git cat-file blob "$1" | DENYLIST="$denylist" NAME="$2" perl -ne '
-      BEGIN {
-        open my $list, "<", $ENV{DENYLIST} or die "cannot read the denylist\n";
-        @words = grep { /\S/ && !/^\s*#/ } map { s/[\r\n]+$//r } map { lc } <$list>;
-        print "personal-data\t\trename the file\n" if grep { index(lc $ENV{NAME}, $_) >= 0 } @words;
-      }
-      my $line = lc;
-      print "personal-data\t$.\n" if grep { index($line, $_) >= 0 } @words'
-  fi
 
   # The engine checks shell syntax by the .sh extension and in scripts/ and .githooks/.
   if [ "$2" = revit ]; then

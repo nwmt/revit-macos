@@ -70,7 +70,8 @@ jobs:
           done
 
       - name: Branch name
-        if: github.event_name == 'pull_request'
+        # GitHub itself names a branch "patch-1" when someone edits a file in the browser of a fork.
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         env:
           HEAD_REF: ${{ github.head_ref }}
         run: |
@@ -92,5 +93,5 @@ jobs:
       - name: Workflow security
         run: uv tool run --exclude-newer '7 days' zizmor==1.33.1 --offline .github/workflows
 
-      - name: Tests of the rules
-        run: bash tests/policy.sh
+      - name: Hook and script tests
+        run: bash tests/hooks.sh
