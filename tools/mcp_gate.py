@@ -55,10 +55,10 @@ TOOLS = {
     },
     "pyrevit": {
         "read": frozenset("get_skill list_skills list_revit_instances get_context inspect_elements lookup_revit_api "
-                          "lookup_pyrevit_api show_elements navigate_revit_link capture_view get_run "
-                          "list_automation".split()),
+                          "lookup_pyrevit_api lookup_revit_api_versions show_elements navigate_revit_link "
+                          "capture_view get_run list_automation request_session".split()),
         "write": frozenset(),
-        "code": frozenset("run_query run_modify run_automation".split()),
+        "code": frozenset("run_query run_modify run_automation get_recording".split()),
     },
     "ui": {
         "read": frozenset("ui_state ui_dialog ui_tree ui_screenshot ui_commands".split()),

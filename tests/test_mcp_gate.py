@@ -277,6 +277,7 @@ class Tiers(World):
                  ("pyrevit", "read", "capture_view", "run_query"),
                  ("pyrevit", "read", "get_context", "run_modify"),
                  ("pyrevit", "read", "list_automation", "run_automation"),
+                 ("pyrevit", "read", "request_session", "get_recording"),
                  ("python", "read", "get_revit_view", "place_family"),
                  ("python", "write", "place_family", "execute_revit_code")]
         for server, tier, ok, no in cases:
@@ -288,8 +289,8 @@ class Tiers(World):
     def test_python_tables_cover_the_twenty_tools(self):
         self.assertEqual(sum(len(s) for s in gate.TOOLS["python"].values()), 20)
 
-    def test_pyrevit_tables_cover_the_fifteen_tools_seen_live(self):
-        self.assertEqual(sum(len(s) for s in gate.TOOLS["pyrevit"].values()), 15)
+    def test_pyrevit_tables_cover_the_eighteen_tools_seen_live(self):
+        self.assertEqual(sum(len(s) for s in gate.TOOLS["pyrevit"].values()), 18)
 
     def test_a_known_tool_of_a_higher_tier_is_not_reported_as_unknown(self):
         p = self.start(self.token("read", "pyrevit"), "pyrevit", tools="get_context run_query")
