@@ -1,0 +1,9 @@
+a124690615ebf1fb21ede7b64186848742f703cd .githooks/check-tree
+a76a9e70c6ff0092de990176c1ecb72cd9ef7490 .githooks/commit-msg
+71261be129243587f51f49aecd9e131d85ea46d9 .githooks/lib.sh
+b323a69deac4f2f3820e5cd4e0a848c022302d45 .githooks/policy-read
+904364282f1c68d06d16844fd37f72fb7c9c7325 .githooks/pre-commit
+ee461c1ea911b7dd1111c76849522a96a9a8e32f .githooks/pre-push
+299ce1e5ed46c9094daed82869b9adb8c0566f68 scripts/setup
+e1a46b5bd40ad44d63f7ec62cd0ca2e17365cadf scripts/verify
+b88b175a97dbb38f7050b3c4cb45ac5b7d438728 tests/hooks.sh

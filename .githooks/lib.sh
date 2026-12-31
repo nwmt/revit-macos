@@ -116,7 +116,8 @@ has_foreign_letters() {
 
 # Personal values come from this machine, never from a file in the repo,
 # so the denylist itself cannot leak. Extra words: one per line in .git/info/denylist,
-# printed after a tab, because find_personal treats them differently.
+# printed after a tab, because find_personal treats them differently. "*word*" marks a short one
+# to be found inside longer words.
 personal_patterns() {
   case "${HOME:-}" in ''|/|/root) ;; *) printf '%s\n' "$HOME" ;; esac
   { hostname -s 2>/dev/null || hostname 2>/dev/null; } | head -1 \
@@ -152,10 +153,14 @@ find_personal() {
       binmode STDIN; binmode STDOUT;
       for (split /\n/, $ENV{PERSONAL}) {
         my $denied = s/^\t//;
+        # A star asks for a short word to be found inside longer words too.
+        my $inside = $denied && s/^\s*\*+//;
+        $inside ||= $denied && /\*\s*$/;
+        s/\*+\s*$// if $inside;
         my $long = (() = /[^\x80-\xBF]/g) >= 5;
         next if !length || $ENV{BINARY} && !$long;
         # A short word or a host name would flag ordinary longer words, so those must stand alone.
-        push @p, $denied && $long ? qr/\Q$_\E/i : qr/(?<![A-Za-z0-9])\Q$_\E(?![A-Za-z0-9])/i;
+        push @p, $inside || $denied && $long ? qr/\Q$_\E/i : qr/(?<![A-Za-z0-9])\Q$_\E(?![A-Za-z0-9])/i;
       }
     }
     sub personal {

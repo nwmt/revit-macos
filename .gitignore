@@ -33,6 +33,10 @@ secrets/
 serial*.txt
 .env
 .env.*
+*.pem
+*.key
+*.pfx
+*.p12
 
 # ---- macOS / editors ----
 .DS_Store
