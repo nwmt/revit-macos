@@ -1,0 +1,8 @@
+# bash breaks on CRLF.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+
+# Their CR characters are content.
+tools/patches/** -text
+*.ppd -text
