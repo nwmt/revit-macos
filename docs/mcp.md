@@ -164,6 +164,10 @@ Open Revit with a model and make a token. Reading a model needs Python, so most 
 Then run the `claude mcp add` command it prints, or [make a bundle](#claude-desktop) for Claude Desktop.
 A `read` token gives the tools that run no code: context, element details, pictures of views.
 
+On Revit 2027 (pyRevit 7.2) the assistant can touch the model only in a session, and only you start one: open
+**pyRevit → Agent Panel**, tick the documents it may work in and press **Start**. The panel shows what it does there;
+**Pause** and **End** stop it.
+
 pyRevit's own setting still applies on top: with **Ask**, Revit asks before every change. With **Auto**, `./revit mcp`
 warns you when it starts.
 
@@ -173,6 +177,7 @@ warns you when it starts.
 
 - **"Turn on pyRevit's agent":** follow [Turn it on](#turn-it-on), then reconnect the assistant.
 - **"pyRevit's agent is on but not running in this Revit":** pyRevit → Reload, or restart Revit.
+- **The assistant says `session_inactive`:** press Start in pyRevit → Agent Panel.
 - **"pyRevit's agent needs pyRevit 7":** this Revit version gets an older pyRevit here.
 - **"Open Revit 2027 with a model first":** start Revit, open a model, then reconnect the assistant.
 
