@@ -32,7 +32,7 @@ jobs:
             run: tests/plans.sh && tests/shims.sh && tests/smoke.sh && tests/app.sh
     name: sandbox (${{ matrix.name }})
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: 7-Zip, as in the job check
@@ -50,7 +50,7 @@ jobs:
     # macOS on Apple Silicon: the same /bin/bash 3.2, sips and toolchain users have
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0   # the shim release tag, for the comparison below
@@ -91,7 +91,7 @@ jobs:
     # the menu bar app's Swift tests (app/test.sh): the engine of this repo in a sandbox, no CrossOver, no Revit
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: 7-Zip for the engine's installer checks
