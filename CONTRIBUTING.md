@@ -22,9 +22,9 @@ bottle.
 1. Install [gitleaks](https://github.com/gitleaks/gitleaks) (`brew install gitleaks`), then enable the hooks once per
    clone: `bash scripts/setup`. A push runs `scripts/verify`, the light checks; the slow suites run in CI.
 2. Branch: `type/short-description` (e.g. `fix/wv2fix-repaint`).
-3. Commits: [Conventional Commits](https://www.conventionalcommits.org/),
+3. Commits and the title of the pull request: [Conventional Commits](https://www.conventionalcommits.org/),
    `type(scope): description`. Types: `feat fix perf refactor style docs chore test ci build`.
-4. English only — code, comments, docs, commit messages.
+4. English only — code, comments, docs, commit messages, the pull request. No signatures of AI tools.
 5. No personal data (names, emails, hostnames, `/Users/<name>` paths), no
    installers, DLLs from Windows, license files or logs. Pictures go into `docs/images/` (PNG or JPG, up to 1 MB) with
    account names and other people's data painted over. The hooks check paths, types and sizes, not what a picture shows;

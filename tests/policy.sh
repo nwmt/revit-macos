@@ -73,6 +73,9 @@ commit() { # <ok or refused> <label> <file text> <message>
 git switch -q -c feat/x
 commit ok "a plain change" text "feat(app): add x"
 commit refused "a message without a type" text "add x"
+commit refused "a message not in English" text "$(printf 'feat: \321\202\320\265\321\201\321\202')"
+commit refused "a signature of an AI tool" text "$(printf 'feat: x\n\n\360\237\244\226 Generated with [Claude Code](https://example.com)')"
+commit refused "an AI co-author" text "$(printf 'feat: x\n\nCo-Authored-By: Claude <noreply@example.com>')"
 if command -v gitleaks >/dev/null 2>&1; then
   secret="ghp_$(LC_ALL=C tr -dc A-Za-z0-9 < /dev/urandom | head -c 36)"
   commit refused "a secret in a file" "token = \"$secret\"" "feat: x"

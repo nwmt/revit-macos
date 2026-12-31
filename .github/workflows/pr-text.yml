@@ -1,0 +1,30 @@
+name: Pull request text
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-text-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  text:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Title and description follow the rules of commit messages
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          # Dependabot quotes release notes of other projects.
+          BODY: ${{ github.event.pull_request.user.login != 'dependabot[bot]' && github.event.pull_request.body || '' }}
+        run: |
+          printf '%s\n\n%s\n' "$TITLE" "$BODY" | tr -d '\r' > "$RUNNER_TEMP/text"
+          GIT_EDITOR=":" .githooks/commit-msg "$RUNNER_TEMP/text" ||
+            { echo "Edit the title or the description of the pull request; this check then runs again."; exit 1; }
